@@ -10,53 +10,24 @@
       document.documentElement.classList.add('dark');
     }
   </script>
+  <link rel="stylesheet" href="/static/css/tokens.css">
   <script type="module">
-    import { setupDarkMode } from '/static/theme.js';
+    import { setupDarkMode, toggleDarkMode } from '/static/theme.js';
     import { connectStatusWS } from '/static/ws.js';
     setupDarkMode();
+    window.toggleDarkMode = toggleDarkMode;
     connectStatusWS(updateCameraStatus);
   </script>
   <style>
-  .grid-cols-auto-fit {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(60px, 1fr));
-    gap: 8px;
-  }
-    </style>
-
-
-<style>
-  .grid-cols-auto-fit {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(80px, 1fr));
-    gap: 8px;
-  }
-  .camera-tile {
-    aspect-ratio: 1 / 1;
-    width: 100%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-weight: bold;
-    font-size: 0.875rem;
-    border-radius: 0.5rem;
-    border: 2px solid white;
-    color: white;
-    background-color: #4B5563; /* fallback gray-600 */
-  }
-  html, body {
-    height: 100%;
-    margin: 0;
-    padding: 0;
-  }
-  body {
-    display: flex;
-    flex-direction: column;
-  }
-  #heatmapContainer {
-    flex-grow: 1;
-  }
-</style>
+    .grid-cols-auto-fit {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(80px, 1fr));
+      gap: 8px;
+    }
+    html, body { height: 100%; margin: 0; padding: 0; }
+    body { display: flex; flex-direction: column; }
+    #heatmapContainer { flex-grow: 1; }
+  </style>
 
 </head>
 <body class="bg-gray-100 dark:bg-gray-900 text-black dark:text-white p-6">
@@ -98,28 +69,23 @@
 
 
     function updateCameraStatus(data) {
-        for (const ip in data) {
-            const { status, latency } = data[ip];
-            const latencyValue = Number(latency ?? Infinity);
+      for (const ip in data) {
+        const { status, latency } = data[ip];
+        const ms = Number(latency ?? Infinity);
+        const colorClass = status !== 'online' ? 'bg-red-500'
+          : ms < 20  ? 'bg-green-500'
+          : ms < 50  ? 'bg-yellow-200'
+          : ms < 100 ? 'bg-yellow-400'
+          : ms < 200 ? 'bg-orange-400'
+          : 'bg-red-500';
 
-            const dots = document.querySelectorAll(`[data-key="${ip}"]`);
-            dots.forEach(dot => {
-            dot.classList.remove("bg-red-500", "bg-green-500", "bg-orange-400", "bg-yellow-400", "bg-yellow-200");
-
-            if (status !== "online") {
-                dot.classList.add("bg-red-500");
-            } else {
-                if (latencyValue < 40) dot.classList.add("bg-green-500");
-                else if (latencyValue < 60) dot.classList.add("bg-yellow-200");
-                else if (latencyValue < 80) dot.classList.add("bg-yellow-400");
-                else if (latencyValue < 120) dot.classList.add("bg-orange-400");
-                else dot.classList.add("bg-red-500");
-            }
-
-            dot.title = `${ip} – ${status} (${latency ?? '∞'}ms)`;
-            });
-        }
-        }
+        document.querySelectorAll(`[data-key="${ip}"]`).forEach(dot => {
+          dot.classList.remove('bg-red-500','bg-green-500','bg-yellow-200','bg-yellow-400','bg-orange-400');
+          dot.classList.add(colorClass);
+          dot.title = `${ip} – ${status} (${latency ?? '∞'}ms)`;
+        });
+      }
+    }
 
 
 

@@ -13,11 +13,13 @@
     }
   </script>
 
+  <link rel="stylesheet" href="/static/css/tokens.css">
   <script type="module">
-    import { setupDarkMode } from '/static/theme.js';
+    import { setupDarkMode, toggleDarkMode } from '/static/theme.js';
     import { connectStatusWS } from '/static/ws.js';
     setupDarkMode();
-    connectStatusWS(updateCameraStatus); // Ensure updateCameraStatus is defined
+    window.toggleDarkMode = toggleDarkMode;
+    connectStatusWS(updateCameraStatus);
   </script>
 
 </head>
@@ -43,7 +45,7 @@
       <button onclick="window.open('/view_log', '_blank')" class="bg-gray-600 text-white px-4 py-1 rounded hover:bg-gray-700">View Log</button>
       <button onclick="window.location='/download_log'" class="bg-teal-600 text-white px-4 py-1 rounded hover:bg-teal-700">Download Log</button>
       <button onclick="clearLog()" class="bg-red-600 text-white px-4 py-1 rounded hover:bg-red-700">Clear Log</button>
-      <button onclick="window.location='/heatmap'" class="inline-block px-4 py-1 bg-orange-600 text-white rounded hover:bg-indigo-700 shadow">Heatmap</button>
+      <button onclick="window.location='/heatmap'" class="inline-block px-4 py-1 bg-orange-600 text-white rounded hover:bg-orange-700 shadow">Heatmap</button>
     </div>
     <div id="uploadStatus" class="text-sm text-gray-400 min-h-[1.25rem] mb-4"></div>
 
@@ -75,14 +77,6 @@
   <script>
     let username = '';
     let password = '';
-
-    function toggleDarkMode() {
-      const root = document.documentElement;
-      const icon = document.getElementById('darkModeIcon');
-      const isDark = root.classList.toggle('dark');
-      localStorage.setItem('darkMode', isDark);
-      icon.textContent = isDark ? '🌙' : '☀️';
-    }
 
     function showLogin() {
       const username = prompt("Enter username:");
@@ -139,20 +133,17 @@
     function updateCameraStatus(data) {
       for (const ip in data) {
         const cam = data[ip];
-        const dots = document.querySelectorAll(`div[data-key='${ip}']`);
+        const latency = Number(cam.latency ?? Infinity);
+        const colorClass = cam.status !== 'online' ? 'bg-red-500'
+          : latency < 20  ? 'bg-green-500'
+          : latency < 50  ? 'bg-yellow-200'
+          : latency < 100 ? 'bg-yellow-400'
+          : latency < 200 ? 'bg-orange-400'
+          : 'bg-red-500';
 
-        dots.forEach(dot => {
-          dot.classList.remove('bg-gray-400', 'bg-green-500', 'bg-yellow-400', 'bg-orange-400', 'bg-red-500');
-
-          if (cam.status !== 'online') {
-            dot.classList.add('bg-red-500');
-          } else {
-            if (cam.latency < 40) dot.classList.add('bg-green-500');
-            else if (cam.latency < 60) dot.classList.add('bg-yellow-400');
-            else if (cam.latency < 80) dot.classList.add('bg-orange-400');
-            else dot.classList.add('bg-red-500');
-          }
-
+        document.querySelectorAll(`div[data-key='${ip}']`).forEach(dot => {
+          dot.classList.remove('bg-gray-400','bg-green-500','bg-yellow-200','bg-yellow-400','bg-orange-400','bg-red-500');
+          dot.classList.add(colorClass);
           dot.title = cam.status === 'online' ? `Online (${cam.latency}ms)` : 'Offline';
         });
       }
