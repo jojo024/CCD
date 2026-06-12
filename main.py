@@ -38,10 +38,8 @@ from fastapi import Request
 
 from fastapi.middleware.cors import CORSMiddleware
 
-connected_clients = set()
 status_clients = set()
 log_clients = set()
-camera_status_cache = {}
 last_sent_status = {}
 
 
@@ -62,6 +60,7 @@ os.makedirs(LOG_DIR, exist_ok=True)
 os.makedirs(SNAPSHOT_DIR, exist_ok=True)
 
 connected_clients: set[WebSocket] = set()
+
 # --------------------------------------------
 # LOGGING
 # --------------------------------------------
@@ -83,13 +82,19 @@ logger.addHandler(console_handler)
 def log_event(action: str, details: str):
     entry = f"{datetime.now().isoformat()} | {action} | {details}"
     logger.info(entry)
-    asyncio.create_task(broadcast_log(entry))
+    try:
+        asyncio.get_running_loop().create_task(broadcast_log(entry))
+    except RuntimeError:
+        pass
 
-    
+
 def log_error(action: str, details: str):
     entry = f"{datetime.now().isoformat()} | {action} | {details}"
     logger.error(entry)
-    asyncio.create_task(broadcast_log(entry))
+    try:
+        asyncio.get_running_loop().create_task(broadcast_log(entry))
+    except RuntimeError:
+        pass
 
 
 # --------------------------------------------
@@ -99,8 +104,8 @@ def log_error(action: str, details: str):
 location_map = {}
 status_cache = {}
 camera_status_cache = {}
-location_lock = asyncio.Lock()
 status_lock = asyncio.Lock()
+location_lock = asyncio.Lock()
 
 # --------------------------------------------
 # MODELS
@@ -133,7 +138,7 @@ async def async_ping_camera(session, ip):
             async with status_lock:
                 failure_counts[ip] = 0  # ✅ reset count on success
             return ip, status, latency
-    except:
+    except Exception:
         async with status_lock:
             failure_counts[ip] = failure_counts.get(ip, 0) + 1
             if failure_counts[ip] < 3:  # Allow 2 fails before marking offline
@@ -147,8 +152,8 @@ async def broadcast_status(status_data):
         try:
             await ws.send_json({"type": "ping"})
             await ws.send_json(payload)
-        except:
-            status_clients.remove(ws)
+        except Exception:
+            status_clients.discard(ws)
 
 
 async def test_camera_command(ip):
@@ -311,8 +316,6 @@ async def update_models():
             idx += 1
     return {"status": "updated", "locations": location_map}
 
-location_lock = asyncio.Lock()
-
 def load_csv():
     global location_map
     location_map = {}
@@ -425,11 +428,6 @@ def upload_scene_to_camera(ip, username, password, scene_path):
 
     return r
 
-
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    load_csv() 
-    yield
 
 async def periodic_status_update():
     while True:
@@ -669,9 +667,8 @@ async def sync_time_with_auth(data: dict):
     for cams in location_map.values():
         for cam in cams:
             ip = cam["url"]
-            status = camera_status_cache.get(ip)
 
-            if status != "online":
+            if camera_status_cache.get(ip, {}).get("status") != "online":
                 print(f"[SKIP] {ip} is offline")
                 continue
 
@@ -849,7 +846,7 @@ async def apply_camera_format(data: dict):
                     if r.status_code != 200:
                         failed.append(f"{number} ({ip}) - freq switch failed")
                         continue
-                    time.sleep(20)
+                    await asyncio.sleep(20)
 
                 # Set format if needed
                 if current_hex != hex_value:
@@ -858,7 +855,7 @@ async def apply_camera_format(data: dict):
                     if r.status_code != 200:
                         failed.append(f"{number} ({ip}) - format set failed")
                         continue
-                    time.sleep(1)
+                    await asyncio.sleep(1)
 
                 # Re-verify format
                 r = requests.get(f"http://{ip}/cgi-bin/aw_cam?cmd=QSA:87&res=1", auth=HTTPDigestAuth(username, password), timeout=5)
@@ -1041,16 +1038,16 @@ async def log_websocket(websocket: WebSocket):
     try:
         while True:
             await websocket.receive_text()
-    except:
-        log_clients.remove(websocket)
+    except Exception:
+        log_clients.discard(websocket)
 
 
 async def broadcast_log(message: str):
     for ws in log_clients.copy():
         try:
             await ws.send_text(message)
-        except:
-            log_clients.remove(ws)
+        except Exception:
+            log_clients.discard(ws)
 
 
 @app.post("/lrc_route")
