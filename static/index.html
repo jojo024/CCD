@@ -1,19 +1,18 @@
-<!-- index.html -->
 <!DOCTYPE html>
-<html lang="en" class="dark">
+<html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <title>Camera Control Dashboard</title>
-  <link rel="icon" href="/static/AW-UE70.png" type="image/png">
-  <script src="https://cdn.tailwindcss.com"></script>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>CCD — Dashboard</title>
+  <link rel="icon" href="/static/AW-UE70.png" type="image/png"/>
   <script>
-    tailwind.config = { darkMode: 'class' };
-    if (localStorage.getItem('darkMode') === 'true') {
-      document.documentElement.classList.add('dark');
-    }
+    (function(){
+      const light = localStorage.getItem('darkMode') === 'false';
+      if (light) document.documentElement.classList.add('light');
+    })();
   </script>
-
-  <link rel="stylesheet" href="/static/css/tokens.css">
+  <link rel="stylesheet" href="/static/css/tokens.css"/>
+  <link rel="stylesheet" href="/static/css/app.css"/>
   <script type="module">
     import { setupDarkMode, toggleDarkMode } from '/static/theme.js';
     import { connectStatusWS } from '/static/ws.js';
@@ -21,520 +20,370 @@
     window.toggleDarkMode = toggleDarkMode;
     connectStatusWS(updateCameraStatus);
   </script>
-
 </head>
-<body class="bg-gray-100 dark:bg-gray-900 text-black dark:text-white transition-colors duration-300 p-6 font-sans">
-  <div class="max-w-7xl mx-auto">
-    <div class="flex justify-between items-center mb-6">
-      <h1 class="text-3xl font-bold">Camera Control Dashboard</h1>
-      <div class="flex gap-4 items-center">
-        <span id="currentUser" class="text-sm text-gray-700 dark:text-gray-300 cursor-pointer" onclick="showLogin()">LOGIN: <strong id="userDisplay">-</strong></span>
-        <button onclick="logout()" class="text-sm px-2 py-1 rounded bg-red-500 text-white">Logout</button>
-        <button onclick="toggleDarkMode()" class="text-2xl" id="darkModeIcon">🌙</button>
-      </div>
-    </div>
+<body>
 
-    <div class="flex flex-wrap gap-4 items-center mb-2">
-      <label class="bg-blue-600 text-white px-4 py-1 rounded cursor-pointer hover:bg-blue-700 inline-block">
-        Upload CSV
-        <input type="file" id="fileInput" accept=".csv" class="hidden" />
-      </label>
-      <button onclick="downloadCSV()" class="bg-green-600 text-white px-4 py-1 rounded hover:bg-green-700">Download CSV</button>
-      <button onclick="window.location='/edit_csv'" class="bg-yellow-600 text-white px-4 py-1 rounded hover:bg-yellow-700">Edit CSV</button>
-      <button onclick="window.location='/camera_settings'" class="inline-block px-4 py-1 bg-indigo-600 text-white rounded hover:bg-indigo-700 shadow">Camera Settings</button>
-      <button onclick="window.open('/view_log', '_blank')" class="bg-gray-600 text-white px-4 py-1 rounded hover:bg-gray-700">View Log</button>
-      <button onclick="window.location='/download_log'" class="bg-teal-600 text-white px-4 py-1 rounded hover:bg-teal-700">Download Log</button>
-      <button onclick="clearLog()" class="bg-red-600 text-white px-4 py-1 rounded hover:bg-red-700">Clear Log</button>
-      <button onclick="window.location='/heatmap'" class="inline-block px-4 py-1 bg-orange-600 text-white rounded hover:bg-orange-700 shadow">Heatmap</button>
-    </div>
-    <div id="uploadStatus" class="text-sm text-gray-400 min-h-[1.25rem] mb-4"></div>
+<nav class="ccd-nav">
+  <a href="/" class="nav-brand">
+    <span class="nav-brand-dot"></span>CCD
+  </a>
+  <div class="nav-links">
+    <a href="/" class="nav-link active">Dashboard</a>
+    <a href="/heatmap" class="nav-link">Heatmap</a>
+    <a href="/camera_settings" class="nav-link">Settings</a>
+    <a href="/edit_csv" class="nav-link">Edit CSV</a>
+    <a href="/static/scene_settings.html" class="nav-link">Scenes</a>
+  </div>
+  <div class="nav-actions">
+    <span class="nav-user" id="currentUser" onclick="showLogin()">LOGIN: <strong id="userDisplay">—</strong></span>
+    <button class="nav-icon-btn" onclick="toggleDarkMode()" id="darkModeIcon" title="Toggle theme">🌙</button>
+  </div>
+</nav>
 
-    <div class="flex justify-end gap-2 mb-4">
-      <button onclick="expandAll()" class="bg-indigo-600 text-white px-3 py-1 rounded hover:bg-indigo-700">Expand All</button>
-      <button onclick="collapseAll()" class="bg-pink-600 text-white px-3 py-1 rounded hover:bg-pink-700">Collapse All</button>
-    </div>
+<div class="ccd-page">
 
-    <div id="locations"></div>
+  <!-- Stats row -->
+  <div id="statsRow" style="display:flex;gap:0.75rem;flex-wrap:wrap;margin-bottom:1.25rem;"></div>
+
+  <!-- Toolbar -->
+  <div class="ccd-toolbar">
+    <label class="btn btn-primary" style="cursor:pointer;">
+      ↑ Upload CSV
+      <input type="file" id="fileInput" accept=".csv" style="display:none"/>
+    </label>
+    <button class="btn btn-neutral" onclick="downloadCSV()">↓ Download CSV</button>
+    <button class="btn btn-neutral" onclick="window.location='/edit_csv'">Edit CSV</button>
+    <button class="btn btn-neutral" onclick="window.open('/view_log','_blank')">View Log</button>
+    <button class="btn btn-neutral" onclick="window.location='/download_log'">↓ Log</button>
+    <button class="btn btn-danger btn-sm" onclick="clearLog()">Clear Log</button>
+    <div style="flex:1"></div>
+    <button class="btn btn-ghost btn-sm" onclick="expandAll()">Expand All</button>
+    <button class="btn btn-ghost btn-sm" onclick="collapseAll()">Collapse All</button>
+    <button class="btn btn-ghost btn-sm" onclick="resetLocationOrder()">Reset Order</button>
   </div>
 
-  <div class="text-right mt-4">
-    <button onclick="resetLocationOrder()" class="bg-gray-500 text-white px-3 py-1 rounded hover:bg-gray-600">Reset Order</button>
+  <div id="uploadStatus" class="upload-status" style="margin-bottom:0.75rem;"></div>
+
+  <!-- Location groups -->
+  <div id="locations"></div>
+
+  <!-- Live log -->
+  <div style="margin-top:1.5rem;">
+    <div class="ccd-card-header" style="margin-bottom:0.5rem;">Live System Log</div>
+    <textarea id="logOutput" rows="12" class="ccd-log" style="width:100%;" readonly></textarea>
   </div>
 
-  <div class="mt-8">
-    <h2 class="text-xl font-bold mb-2">Live System Logs</h2>
-    <textarea id="logOutput" rows="15" class="w-full p-2 bg-black text-green-300 font-mono text-sm rounded" readonly></textarea>
+</div>
+
+<!-- Snapshot preview modal -->
+<div id="previewModal" class="ccd-modal-overlay">
+  <div class="ccd-modal" style="max-width:900px;width:100%;">
+    <button onclick="closePreview()" style="position:absolute;top:0.75rem;right:0.75rem;background:none;border:none;cursor:pointer;font-size:1.25rem;color:var(--text-muted);">✕</button>
+    <div id="previewStatus" style="text-align:center;font-size:0.85rem;color:var(--text-muted);margin-bottom:0.75rem;">Loading snapshot…</div>
+    <img id="previewImage" src="" style="max-width:100%;max-height:80vh;border-radius:6px;display:block;margin:0 auto;transition:opacity 0.4s;"/>
   </div>
+</div>
 
-  <div id="previewModal" class="fixed inset-0 bg-black bg-opacity-70 hidden items-center justify-center z-50">
-    <div class="bg-white dark:bg-gray-900 p-4 rounded shadow-lg relative max-w-full max-h-full">
-      <button onclick="closePreview()" class="absolute top-2 right-2 text-xl font-bold text-gray-800 dark:text-white">✕</button>     
-      <div class="text-center mb-2 text-sm text-gray-500" id="previewStatus">Loading snapshot...</div>
-      <img id="previewImage" src="" class="max-w-full max-h-[90vh] rounded border opacity-30 transition-opacity duration-500" />
-    </div>
-  </div>
+<script>
+  let username = '';
+  let password = '';
 
-  <script>
-    let username = '';
-    let password = '';
-
-    function showLogin() {
-      const username = prompt("Enter username:");
-      const password = prompt("Enter password:");
-
-      if (username && password) {
-        fetch('/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ username, password })
-        })
-        .then(res => res.json())
-        .then(data => {
-          if (data.status === "logged in") {
-            localStorage.setItem("camUser", username); // keep for camera name auth
-            localStorage.setItem("camPass", password);
-            document.getElementById('userDisplay').textContent = username;
-            window.location.reload();
-          } else {
-            alert("Login failed: " + (data.error || "Unknown error"));
-          }
-        })
-        .catch(err => {
-          console.error("Login error:", err);
-          alert("Login request failed.");
-        });
-      }
-    }
-
-
-    function logout() {
-      fetch('/logout')
-        .then(() => {
-          localStorage.removeItem("camUser");
-          localStorage.removeItem("camPass");
-          window.location.reload();
-        });
-    }
-
-
-    async function clearLog() {
-      if (!confirm("Are you sure you want to clear the log?")) return;
-      const res = await fetch('/clear_log', { method: 'POST' });
-      alert(res.ok ? "Log cleared." : "Failed to clear log.");
-    }
-
-    let resetLock = false;
-
-    function resetLocationOrder() {
-      localStorage.removeItem("locationOrder");
-      window.location.reload();
-    }
-
-    function updateCameraStatus(data) {
-      for (const ip in data) {
-        const cam = data[ip];
-        const latency = Number(cam.latency ?? Infinity);
-        const colorClass = cam.status !== 'online' ? 'bg-red-500'
-          : latency < 20  ? 'bg-green-500'
-          : latency < 50  ? 'bg-yellow-200'
-          : latency < 100 ? 'bg-yellow-400'
-          : latency < 200 ? 'bg-orange-400'
-          : 'bg-red-500';
-
-        document.querySelectorAll(`div[data-key='${ip}']`).forEach(dot => {
-          dot.classList.remove('bg-gray-400','bg-green-500','bg-yellow-200','bg-yellow-400','bg-orange-400','bg-red-500');
-          dot.classList.add(colorClass);
-          dot.title = cam.status === 'online' ? `Online (${cam.latency}ms)` : 'Offline';
-        });
-      }
-    }
-
-
-
-    async function loadLocations() {
-      const res = await fetch('/locations');
-      const data = await res.json();
-      const container = document.getElementById('locations');
-      container.innerHTML = '';
-
-      const expandedState = JSON.parse(localStorage.getItem('expandedLocations') || '{}');
-      let savedOrder = null;
-        try {
-          savedOrder = JSON.parse(localStorage.getItem('locationOrder') || "null");
-        } catch (e) {
-          console.warn("Invalid locationOrder in localStorage, ignoring.");
-          savedOrder = null;
-        }
-
-      
-      let sortedLocs;
-
-      if (Array.isArray(savedOrder) && savedOrder.length > 0) {
-        // Ensure saved locations exist in current data
-        const known = savedOrder.filter(loc => data[loc]);
-        const unknown = Object.keys(data).filter(loc => !known.includes(loc)).sort();
-        sortedLocs = known.concat(unknown);
+  function showLogin() {
+    const u = prompt("Enter username:");
+    const p = prompt("Enter password:");
+    if (!u || !p) return;
+    fetch('/login', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({username:u, password:p})
+    }).then(r => r.json()).then(d => {
+      if (d.status === "logged in") {
+        localStorage.setItem("camUser", u);
+        localStorage.setItem("camPass", p);
+        document.getElementById('userDisplay').textContent = u;
+        window.location.reload();
       } else {
-        sortedLocs = Object.keys(data).sort(); // fallback: alphabetically
+        alert("Login failed: " + (d.error || "Unknown error"));
       }
+    }).catch(() => alert("Login request failed."));
+  }
 
+  function logout() {
+    fetch('/logout').then(() => {
+      localStorage.removeItem("camUser");
+      localStorage.removeItem("camPass");
+      window.location.reload();
+    });
+  }
 
+  async function clearLog() {
+    if (!confirm("Clear the log?")) return;
+    const r = await fetch('/clear_log', {method:'POST'});
+    if (r.ok) document.getElementById('logOutput').value = '';
+  }
 
-      for (const loc of sortedLocs) {
-        if (!data[loc]) continue;
-        const cams = data[loc];
-        const locId = `loc-${loc.replace(/\s+/g, '-')}`;
-        const isExpanded = expandedState[locId] || false;
+  function resetLocationOrder() {
+    localStorage.removeItem("locationOrder");
+    window.location.reload();
+  }
 
-        const locWrapper = document.createElement('div');
-        locWrapper.id = `wrapper-${locId}`;
-        locWrapper.draggable = true;
-        locWrapper.addEventListener('dragstart', e => {
-          e.dataTransfer.setData("text/plain", locWrapper.id);
-        });
-        locWrapper.addEventListener('dragover', e => e.preventDefault());
-        locWrapper.addEventListener('drop', e => {
-          e.preventDefault();
-          const draggedId = e.dataTransfer.getData("text/plain");
-          const dragged = document.getElementById(draggedId);
-          if (dragged && dragged !== locWrapper) {
-            locWrapper.parentNode.insertBefore(dragged, locWrapper);
-            saveLocationOrder();
-          }
-        });
+  function updateCameraStatus(data) {
+    let online = 0, total = 0;
+    for (const ip in data) {
+      total++;
+      if (data[ip].status === 'online') online++;
+      const ms = Number(data[ip].latency ?? Infinity);
+      const cls = data[ip].status !== 'online' ? 'bg-red-500'
+        : ms < 20  ? 'bg-green-500'
+        : ms < 50  ? 'bg-yellow-200'
+        : ms < 100 ? 'bg-yellow-400'
+        : ms < 200 ? 'bg-orange-400'
+        : 'bg-red-500';
+      document.querySelectorAll(`[data-key='${ip}']`).forEach(dot => {
+        dot.className = 'status-dot ' + cls;
+        dot.title = data[ip].status === 'online' ? `Online (${data[ip].latency}ms)` : 'Offline';
+      });
+    }
+    renderStats(online, total - online, total);
+  }
 
-        const header = document.createElement('div');
-        header.className = "mb-2 mt-6 text-xl font-bold text-blue-700 dark:text-blue-300 cursor-pointer flex items-center justify-between";
-        header.innerHTML = `
-          <div class="flex justify-between items-center w-full">
-            <div class="flex items-center gap-2 cursor-pointer" onclick="toggleLocation('${locId}')">
-              <span class="text-lg" id="${locId}-toggle">${isExpanded ? '➖' : '➕'}</span>
-              <span>${loc}</span>
+  function renderStats(online, offline, total) {
+    const el = document.getElementById('statsRow');
+    if (!el) return;
+    el.innerHTML = `
+      <div class="stat-chip"><span class="stat-value">${total}</span><span class="stat-label">Total</span></div>
+      <div class="stat-chip"><span class="stat-value" style="color:var(--success)">${online}</span><span class="stat-label">Online</span></div>
+      <div class="stat-chip"><span class="stat-value" style="color:var(--danger)">${offline}</span><span class="stat-label">Offline</span></div>
+    `;
+  }
+
+  async function loadLocations() {
+    const res = await fetch('/locations');
+    const data = await res.json();
+    const container = document.getElementById('locations');
+    container.innerHTML = '';
+
+    const expandedState = JSON.parse(localStorage.getItem('expandedLocations') || '{}');
+    let savedOrder = null;
+    try { savedOrder = JSON.parse(localStorage.getItem('locationOrder') || 'null'); } catch(e) {}
+
+    let sortedLocs;
+    if (Array.isArray(savedOrder) && savedOrder.length > 0) {
+      const known = savedOrder.filter(l => data[l]);
+      const unknown = Object.keys(data).filter(l => !known.includes(l)).sort();
+      sortedLocs = known.concat(unknown);
+    } else {
+      sortedLocs = Object.keys(data).sort();
+    }
+
+    let totalCams = 0;
+    for (const l of sortedLocs) totalCams += (data[l] || []).length;
+    renderStats(0, totalCams, totalCams);
+
+    for (const loc of sortedLocs) {
+      if (!data[loc]) continue;
+      const cams = data[loc];
+      const locId = `loc-${loc.replace(/\s+/g,'-')}`;
+      const isExpanded = expandedState[locId] !== false;
+
+      const wrapper = document.createElement('div');
+      wrapper.id = `wrapper-${locId}`;
+      wrapper.draggable = true;
+      wrapper.style.marginBottom = '0.5rem';
+      wrapper.addEventListener('dragstart', e => e.dataTransfer.setData('text/plain', wrapper.id));
+      wrapper.addEventListener('dragover', e => e.preventDefault());
+      wrapper.addEventListener('drop', e => {
+        e.preventDefault();
+        const src = document.getElementById(e.dataTransfer.getData('text/plain'));
+        if (src && src !== wrapper) { wrapper.parentNode.insertBefore(src, wrapper); saveLocationOrder(); }
+      });
+
+      const header = document.createElement('div');
+      header.className = 'loc-header';
+      header.innerHTML = `
+        <div class="loc-title">
+          <span class="loc-chevron ${isExpanded ? 'open' : ''}" id="${locId}-chevron">›</span>
+          ${loc}
+          <span style="font-size:0.75rem;color:var(--text-dim);font-weight:400;">${cams.length} cameras</span>
+        </div>
+        <div style="display:flex;gap:0.5rem;">
+          <button class="btn btn-primary btn-sm" onclick="event.stopPropagation();sendSceneToAll('${locId}')">Scene All</button>
+          <button class="btn btn-neutral btn-sm" onclick="event.stopPropagation();updateNamesForAll('${locId}')">Update Names</button>
+        </div>
+      `;
+      header.addEventListener('click', () => toggleLocation(locId));
+
+      const body = document.createElement('div');
+      body.id = locId;
+      body.className = 'loc-body';
+      if (!isExpanded) body.style.display = 'none';
+
+      cams.forEach(cam => {
+        const iconFile = cam.model ? `/static/${cam.model}.png` : '/static/icon.png';
+        const row = document.createElement('div');
+        row.className = 'cam-row';
+        row.dataset.ip = cam.url;
+        row.dataset.name = cam.name || '';
+        row.innerHTML = `
+          <div style="display:flex;align-items:center;gap:0.85rem;">
+            <div style="position:relative;width:48px;height:34px;flex-shrink:0;">
+              <img src="${iconFile}" style="width:48px;height:34px;object-fit:contain;opacity:0.85;"
+                   onerror="this.src='/static/icon.png'"/>
+              <span class="status-dot" data-key="${cam.url}"
+                    style="position:absolute;top:0;right:0;"></span>
             </div>
-            <div class="flex gap-2">
-              <button onclick="sendSceneToAll('${locId}')" class="bg-blue-600 text-white px-2 py-1 rounded text-sm">Scene to All</button>
-              <button onclick="updateNamesForAll('${locId}')" class="bg-green-600 text-white px-2 py-1 rounded text-sm">Update Names</button>
+            <div>
+              <div style="font-size:0.875rem;font-weight:600;">${cam.number}${cam.title ? ' · ' + cam.title : ''}</div>
+              <div style="font-size:0.75rem;color:var(--text-muted);">
+                <a href="http://${cam.url}" target="_blank" style="color:var(--accent-2);text-decoration:none;"
+                   onmouseover="this.style.textDecoration='underline'"
+                   onmouseout="this.style.textDecoration='none'">${cam.url}</a>
+              </div>
+              ${cam.model ? `<div style="font-size:0.7rem;color:var(--text-dim);">${cam.model}${cam.version ? ' · ' + cam.version : ''}</div>` : ''}
             </div>
           </div>
+          <div style="display:flex;gap:0.4rem;">
+            <button class="btn btn-ghost btn-sm" onclick="sendScene('${cam.url}')">Scene</button>
+            <button class="btn btn-ghost btn-sm" onclick="updateName('${cam.url}')">Rename</button>
+            <button class="btn btn-ghost btn-sm" onclick="showPreview('${cam.url}')">Preview</button>
+          </div>
         `;
-
-        const section = document.createElement('div');
-        section.id = locId;
-        section.className = "mb-6 p-4 border border-gray-300 dark:border-gray-700 rounded-lg";
-        if (!isExpanded) section.classList.add('hidden');
-
-        cams.forEach(cam => {
-          const ipId = cam.url.replaceAll('.', '-');
-          const iconFile = cam.model ? `/static/${cam.model}.png` : '/static/icon.png';
-          const row = document.createElement('div');
-          row.className = "flex items-center justify-between py-4 border-t border-gray-200 dark:border-gray-700";
-          row.dataset.ip = cam.url;
-          row.dataset.name = cam.name || "";
-
-          row.innerHTML = `
-            <div class="flex items-center gap-4">
-              <div class="relative w-12 h-12">
-                <img src="${iconFile}" class="w-[64px] h-[44px] object-contain rounded" alt="Camera Icon">
-                <div class="absolute top-0 right-0 w-3 h-3 rounded-full bg-gray-400 ring-2 ring-white dark:ring-gray-900" data-key="${cam.url}"></div>
-              </div>
-              <div>
-                <div><strong>${cam.number}</strong>${cam.title ? ` - ${cam.title}` : ''}</div>
-                <div class="text-sm text-gray-500">
-                  <a href="http://${cam.url}" target="_blank" class="underline">${cam.url}</a>
-                </div>
-                ${cam.model ? `<div class="text-xs text-gray-400">${cam.model}${cam.version ? ' (' + cam.version + ')' : ''}</div>` : ''}
-              </div>
-            </div>
-            <div class="flex gap-2">
-              <button class="bg-blue-600 text-white px-3 py-1 rounded" onclick="sendScene('${cam.url}')">Scene</button>
-              <button class="bg-green-600 text-white px-3 py-1 rounded" onclick="updateName('${cam.url}')">Name</button>
-              <button class="bg-gray-600 text-white px-3 py-1 rounded" onclick="showPreview('${cam.url}')">Preview</button>
-            </div>
-          `;
-
-          section.appendChild(row);
-        });
-
-        locWrapper.appendChild(header);
-        locWrapper.appendChild(section);
-        container.appendChild(locWrapper);
-      }
-
-      function connectWebSocket() {
-        const ws = new WebSocket(`ws://${window.location.host}/ws/status`);
-
-        ws.onmessage = (event) => {
-          const msg = JSON.parse(event.data);
-          if (msg.type === "status") {
-            updateCameraStatus(msg.data);  // Data now keyed by ip_number
-          }
-        };
-
-
-        ws.onerror = () => console.warn("WebSocket error");
-        ws.onclose = () => setTimeout(connectWebSocket, 2000);
-      }
-
-      connectWebSocket();
-
-      }
-
-    function saveLocationOrder() {
-      const wrappers = [...document.querySelectorAll('[id^="wrapper-loc-"]')];
-      const order = wrappers.map(w => w.id.replace('wrapper-loc-', '')); // FIX: strip 'wrapper-loc-'
-      localStorage.setItem("locationOrder", JSON.stringify(order));
-    }
-
-
-
-    function toggleLocation(locId) {
-      const section = document.getElementById(locId);
-      const toggle = document.getElementById(`${locId}-toggle`);
-      const expandedState = JSON.parse(localStorage.getItem('expandedLocations') || '{}');
-      const isNowExpanded = section.classList.toggle('hidden') === false;
-      toggle.textContent = isNowExpanded ? '➖' : '➕';
-      expandedState[locId] = isNowExpanded;
-      localStorage.setItem('expandedLocations', JSON.stringify(expandedState));
-    }
-
-    async function syncTime() {
-      const username = localStorage.getItem("camUser");
-      const password = localStorage.getItem("camPass");
-
-      if (!username || !password) {
-        alert("Please log in first.");
-        return;
-      }
-
-      const res = await fetch('/sync_time', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, password })
+        body.appendChild(row);
       });
 
-      const result = await res.json();
-      alert(result.status === 'success' ? "Time synced successfully!" : "Some cameras failed: " + (result.failed || []).join(", "));
+      const section = document.createElement('div');
+      section.className = 'loc-section';
+      section.appendChild(header);
+      section.appendChild(body);
+      wrapper.appendChild(section);
+      container.appendChild(wrapper);
     }
+  }
 
-    
-    function sendSceneToAll(locId) {
-      const section = document.getElementById(locId);
-      if (!section) return;
+  function saveLocationOrder() {
+    const order = [...document.querySelectorAll('[id^="wrapper-loc-"]')].map(w => w.id.replace('wrapper-loc-',''));
+    localStorage.setItem('locationOrder', JSON.stringify(order));
+  }
 
-      const targets = [...section.querySelectorAll("[data-ip]")].map(row => row.dataset.ip);
-      const num = prompt("Scene number:");
-      if (!num || targets.length === 0) return;
+  function toggleLocation(locId) {
+    const body = document.getElementById(locId);
+    const chev = document.getElementById(`${locId}-chevron`);
+    const expanded = body.style.display !== 'none';
+    body.style.display = expanded ? 'none' : 'block';
+    chev.classList.toggle('open', !expanded);
+    const state = JSON.parse(localStorage.getItem('expandedLocations') || '{}');
+    state[locId] = !expanded;
+    localStorage.setItem('expandedLocations', JSON.stringify(state));
+  }
 
-      fetch('/send_scene', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ scene_file: num, targets })
-      }).then(() => loadLocations());
-    }
-
-    function updateNamesForAll(locId) {
-      const section = document.getElementById(locId);
-      if (!section) return;
-
-      const username = localStorage.getItem("camUser");
-      const password = localStorage.getItem("camPass");
-      if (!username || !password) {
-        alert("Please login first.");
-        return;
-      }
-
-      const targets = [...section.querySelectorAll("[data-ip]")].map(row => {
-        const ip = row.dataset.ip;
-        const nameEl = row.querySelector(".cam-name");
-        const name = nameEl?.textContent?.trim() || '';
-        return { url: ip, name };
-      });
-
-      fetch('/update_name', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, password, targets })
-      }).then(() => loadLocations());
-    }
-
-    function showPreview(ip) {
-      const img = document.getElementById('previewImage');
-      const status = document.getElementById('previewStatus');
-      const modal = document.getElementById('previewModal');
-
-      if (!img || !status || !modal) return;
-
-      modal.classList.remove('hidden');
-      status.textContent = 'Loading snapshot...';
-      img.style.opacity = 0.2;
-      img.src = `/snapshot/${ip}?t=${Date.now()}`;
-
-      img.onload = () => {
-        status.textContent = '';
-        img.style.opacity = 1;
-      };
-
-      img.onerror = () => {
-        status.textContent = 'Failed to load preview.';
-        img.style.opacity = 0.2;
-      };
-    }
-
-
-    function closePreview() {
-      const modal = document.getElementById('previewModal');
-      if (modal) modal.classList.add('hidden');
-    }
-
-
-    function getCameraName(ip) {
-      const row = [...document.querySelectorAll("[data-ip]")].find(r => r.dataset.ip === ip);
-      return row?.dataset?.name || '';
-    }
-
-    async function sendScene(ip) {
-      const num = prompt("Scene number:");
-      if (!num) return;
-      await fetch('/send_scene', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ scene_file: num, targets: [ip] })
-      });
-      loadLocations();
-    }
-
-    async function updateName(ip) {
-      username = localStorage.getItem("camUser") || '';
-      password = localStorage.getItem("camPass") || '';
-
-      if (!username || !password) {
-        alert("Please login first.");
-        return;
-      }
-
-      const name = getCameraName(ip);
-      if (!name) {
-        alert("Camera name not found for IP: " + ip);
-        return;
-      }
-
-      console.log("Sending name:", ip, "→", name);
-
-      await fetch('/update_name', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          username,
-          password,
-          targets: [{ url: ip, name }]
-        })
-      });
-      loadLocations();
-    }
-
-    async function downloadCSV() {
-      window.location.href = '/get_csv';
-    }
-
-    document.getElementById('fileInput').addEventListener('change', async (e) => {
-      const file = e.target.files[0];
-      const statusText = document.getElementById('uploadStatus');
-      if (!file) return;
-
-      statusText.textContent = 'Uploading...';
-      statusText.className = 'text-sm text-gray-400 mt-1';
-
-      const formData = new FormData();
-      formData.append('file', file);
-
-      try {
-        const res = await fetch('/upload_csv', {
-          method: 'POST',
-          body: formData
-        });
-
-        if (res.ok) {
-          statusText.textContent = 'Upload successful! Reloading...';
-          statusText.className = 'text-sm text-green-500 mt-1';
-          setTimeout(() => window.location.reload(), 1000);
-        } else {
-          statusText.textContent = 'Upload failed.';
-          statusText.className = 'text-sm text-red-500 mt-1';
-        }
-      } catch (err) {
-        statusText.textContent = 'Upload error.';
-        statusText.className = 'text-sm text-red-500 mt-1';
-      }
+  function expandAll() {
+    document.querySelectorAll('[id^="loc-"]:not([id*="chevron"]):not([id*="wrapper"])').forEach(body => {
+      body.style.display = 'block';
+      const chev = document.getElementById(`${body.id}-chevron`);
+      if (chev) chev.classList.add('open');
     });
+    localStorage.setItem('expandedLocations', '{}');
+  }
 
+  function collapseAll() {
+    document.querySelectorAll('[id^="loc-"]:not([id*="chevron"]):not([id*="wrapper"])').forEach(body => {
+      body.style.display = 'none';
+      const chev = document.getElementById(`${body.id}-chevron`);
+      if (chev) chev.classList.remove('open');
+    });
+  }
 
-    function expandAll() {
-      const expandedState = JSON.parse(localStorage.getItem('expandedLocations') || '{}');
-      document.querySelectorAll('span[id][id*="-toggle"]').forEach(toggle => {
-        const locId = toggle.id.replace('-toggle', '');
-        const section = document.getElementById(locId);
-        if (section && section.classList.contains('hidden')) {
-          section.classList.remove('hidden');
-          toggle.textContent = '➖';
-          expandedState[locId] = true;
-        }
-      });
-      localStorage.setItem('expandedLocations', JSON.stringify(expandedState));
-    }
+  async function syncTime() {
+    const u = localStorage.getItem("camUser"), p = localStorage.getItem("camPass");
+    if (!u || !p) return alert("Log in first.");
+    const r = await fetch('/sync_time', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({username:u, password:p})});
+    const d = await r.json();
+    alert(d.status === 'success' ? "Time synced." : "Partial: " + (d.failed || []).join(", "));
+  }
 
-    function collapseAll() {
-      const expandedState = JSON.parse(localStorage.getItem('expandedLocations') || '{}');
-      document.querySelectorAll('span[id][id*="-toggle"]').forEach(toggle => {
-        const locId = toggle.id.replace('-toggle', '');
-        const section = document.getElementById(locId);
-        if (section && !section.classList.contains('hidden')) {
-          section.classList.add('hidden');
-          toggle.textContent = '➕';
-          expandedState[locId] = false;
-        }
-      });
-      localStorage.setItem('expandedLocations', JSON.stringify(expandedState));
-    }
-      
-// WebSocket for live camera status updates with auto-reconnect
-function connectStatusWebSocket() {
-  const ws = new WebSocket("ws://" + window.location.host + "/ws/status");
-  ws.onmessage = (event) => {
+  function sendSceneToAll(locId) {
+    const targets = [...document.getElementById(locId).querySelectorAll('[data-ip]')].map(r => r.dataset.ip);
+    const num = prompt("Scene number:");
+    if (!num || !targets.length) return;
+    fetch('/send_scene', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({scene_file:num, targets})}).then(() => loadLocations());
+  }
+
+  function updateNamesForAll(locId) {
+    const u = localStorage.getItem("camUser"), p = localStorage.getItem("camPass");
+    if (!u || !p) return alert("Log in first.");
+    const targets = [...document.getElementById(locId).querySelectorAll('[data-ip]')].map(r => ({url: r.dataset.ip, name: r.dataset.name}));
+    fetch('/update_name', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({username:u, password:p, targets})}).then(() => loadLocations());
+  }
+
+  function showPreview(ip) {
+    const modal = document.getElementById('previewModal');
+    const img = document.getElementById('previewImage');
+    const status = document.getElementById('previewStatus');
+    modal.classList.add('open');
+    status.textContent = 'Loading snapshot…';
+    img.style.opacity = '0.2';
+    img.src = `/snapshot/${ip}?t=${Date.now()}`;
+    img.onload = () => { status.textContent = ''; img.style.opacity = '1'; };
+    img.onerror = () => { status.textContent = 'Snapshot unavailable.'; };
+  }
+
+  function closePreview() {
+    document.getElementById('previewModal').classList.remove('open');
+  }
+
+  async function sendScene(ip) {
+    const num = prompt("Scene number:");
+    if (!num) return;
+    await fetch('/send_scene', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({scene_file:num, targets:[ip]})});
+    loadLocations();
+  }
+
+  async function updateName(ip) {
+    const u = localStorage.getItem("camUser") || '', p = localStorage.getItem("camPass") || '';
+    if (!u || !p) return alert("Log in first.");
+    const row = [...document.querySelectorAll('[data-ip]')].find(r => r.dataset.ip === ip);
+    const name = row?.dataset?.name;
+    if (!name) return alert("No name for " + ip);
+    await fetch('/update_name', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({username:u, password:p, targets:[{url:ip, name}]})});
+    loadLocations();
+  }
+
+  async function downloadCSV() { window.location.href = '/get_csv'; }
+
+  document.getElementById('fileInput').addEventListener('change', async e => {
+    const file = e.target.files[0];
+    const status = document.getElementById('uploadStatus');
+    if (!file) return;
+    status.textContent = 'Uploading…';
+    status.style.color = 'var(--text-muted)';
+    const fd = new FormData();
+    fd.append('file', file);
     try {
-      const data = JSON.parse(event.data);
-      updateCameraStatus(data);
-    } catch (err) {
-      console.error("WebSocket status parse error:", err);
-    }
-  };
-  ws.onclose = () => setTimeout(connectStatusWebSocket, 5000);
-}
+      const r = await fetch('/upload_csv', {method:'POST', body:fd});
+      if (r.ok) { status.textContent = 'Uploaded. Reloading…'; status.style.color = 'var(--success)'; setTimeout(() => window.location.reload(), 900); }
+      else { status.textContent = 'Upload failed.'; status.style.color = 'var(--danger)'; }
+    } catch { status.textContent = 'Upload error.'; status.style.color = 'var(--danger)'; }
+  });
 
+  window.addEventListener('DOMContentLoaded', () => {
+    document.body.classList.add('ready');
+    const u = localStorage.getItem("camUser");
+    if (u) document.getElementById('userDisplay').textContent = u;
 
-window.addEventListener('DOMContentLoaded', () => {
-  connectStatusWebSocket();
-        fetch('/update_models')
-        .then(() => loadLocations());
+    fetch('/update_models').then(() => loadLocations());
 
-        const user = localStorage.getItem("camUser");
-        if (user) document.getElementById('userDisplay').textContent = user;
+    // Status WebSocket (backup in case ws.js connectStatusWS fires before updateCameraStatus is defined)
+    const ws = new WebSocket("ws://" + window.location.host + "/ws/status");
+    ws.onmessage = e => { try { const m = JSON.parse(e.data); if (m.type === 'status') updateCameraStatus(m.data); } catch{} };
+    ws.onclose = () => setTimeout(() => { const w = new WebSocket("ws://" + window.location.host + "/ws/status"); w.onmessage = ws.onmessage; }, 3000);
 
-        const isDark = localStorage.getItem('darkMode') === 'true';
-        document.documentElement.classList.toggle('dark', isDark);
-        document.getElementById('darkModeIcon').textContent = isDark ? '🌙' : '☀️';
-
-        loadLocations();
-
-        // WebSocket for live log
-        const ws = new WebSocket("ws://" + window.location.host + "/ws/logs");
-        ws.onmessage = (event) => {
-          const logBox = document.getElementById("logOutput");
-          if (logBox) {
-            logBox.value += event.data + "\n";
-            logBox.scrollTop = logBox.scrollHeight;
-          }
-        };
-    });
-  </script>
+    // Log WebSocket
+    const wl = new WebSocket("ws://" + window.location.host + "/ws/logs");
+    wl.onmessage = e => {
+      const box = document.getElementById('logOutput');
+      if (box) { box.value += e.data + '\n'; box.scrollTop = box.scrollHeight; }
+    };
+  });
+</script>
 </body>
 </html>

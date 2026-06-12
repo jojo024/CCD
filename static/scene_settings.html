@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>CCD — Scene Settings</title>
+  <script>(function(){ if (localStorage.getItem('darkMode') === 'false') document.documentElement.classList.add('light'); })();</script>
+  <link rel="stylesheet" href="/static/css/tokens.css"/>
+  <link rel="stylesheet" href="/static/css/app.css"/>
+  <style>
+    .scene-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; margin-bottom: 1.5rem; }
+    .scene-card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 1.5rem; cursor: pointer; transition: border-color 0.2s, box-shadow 0.2s; }
+    .scene-card:hover { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-glow); }
+    .scene-card.selected { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-glow); }
+    .scene-icon { font-size: 2.5rem; margin-bottom: 0.75rem; }
+    .scene-title { font-weight: 700; font-size: 1.05rem; margin-bottom: 0.3rem; }
+    .scene-desc { font-size: 0.8rem; color: var(--text-muted); line-height: 1.5; }
+    .cmd-list { font-size: 0.75rem; color: var(--text-dim); margin-top: 0.75rem; border-top: 1px solid var(--border-dim); padding-top: 0.75rem; }
+    .cmd-item { padding: 2px 0; display: flex; justify-content: space-between; }
+    .cmd-label { color: var(--text-muted); }
+    .result-row { display: flex; justify-content: space-between; align-items: center; padding: 0.4rem 0.75rem; border-radius: 5px; margin-bottom: 3px; font-size: 0.8rem; }
+    .result-ok { background: rgba(34,197,94,0.1); color: var(--success); }
+    .result-partial { background: rgba(245,158,11,0.1); color: var(--warning); }
+    .result-skip { background: var(--surface-2); color: var(--text-dim); }
+    .result-fail { background: rgba(239,68,68,0.1); color: var(--danger); }
+  </style>
+</head>
+<body>
+
+<nav class="ccd-nav">
+  <a href="/" class="nav-brand"><span class="nav-brand-dot"></span>CCD</a>
+  <div class="nav-links">
+    <a href="/" class="nav-link">Dashboard</a>
+    <a href="/heatmap" class="nav-link">Heatmap</a>
+    <a href="/camera_settings" class="nav-link">Settings</a>
+    <a href="/edit_csv" class="nav-link">Edit CSV</a>
+    <a href="/static/scene_settings.html" class="nav-link active">Scenes</a>
+  </div>
+  <div class="nav-actions">
+    <button class="nav-icon-btn" onclick="toggleDarkMode()" id="darkModeIcon" title="Toggle theme">🌙</button>
+  </div>
+</nav>
+
+<div class="ccd-page-sm">
+
+  <div style="margin-bottom:1.5rem;">
+    <div style="font-size:0.75rem;color:var(--text-dim);letter-spacing:0.05em;text-transform:uppercase;margin-bottom:0.25rem;">Scene Settings</div>
+    <p style="font-size:0.85rem;color:var(--text-muted);margin:0;">
+      Select a scene preset and apply it to all online cameras simultaneously.
+      Camera credentials are required to send commands.
+    </p>
+  </div>
+
+  <!-- Credentials -->
+  <div class="ccd-card" style="margin-bottom:1.25rem;">
+    <div class="ccd-card-header">Camera Credentials</div>
+    <div style="display:flex;gap:0.75rem;flex-wrap:wrap;">
+      <div style="flex:1;min-width:160px;">
+        <label style="font-size:0.75rem;color:var(--text-muted);display:block;margin-bottom:4px;">Username</label>
+        <input id="credUser" type="text" class="ccd-input" placeholder="admin"/>
+      </div>
+      <div style="flex:1;min-width:160px;">
+        <label style="font-size:0.75rem;color:var(--text-muted);display:block;margin-bottom:4px;">Password</label>
+        <input id="credPass" type="password" class="ccd-input" placeholder="••••••"/>
+      </div>
+    </div>
+    <p style="font-size:0.75rem;color:var(--text-dim);margin:0.5rem 0 0;">
+      Credentials are used only for this session and are not stored server-side.
+    </p>
+  </div>
+
+  <!-- Scene selection -->
+  <div class="ccd-card-header">Select Preset</div>
+  <div class="scene-grid" id="sceneGrid">
+    <div class="scene-card selected" data-scene="1" onclick="selectScene(1)">
+      <div class="scene-icon">☀️</div>
+      <div class="scene-title">Day (Scene 1)</div>
+      <div class="scene-desc">Standard broadcast settings for daylight conditions. Iris manual, WB 4000K, Gamma HD, Detail off.</div>
+      <div class="cmd-list">
+        <div class="cmd-item"><span class="cmd-label">Iris Mode</span><span>Manual</span></div>
+        <div class="cmd-item"><span class="cmd-label">Shutter</span><span>Off</span></div>
+        <div class="cmd-item"><span class="cmd-label">Gain</span><span>0 dB</span></div>
+        <div class="cmd-item"><span class="cmd-label">WB Mode</span><span>VAR 4000K</span></div>
+        <div class="cmd-item"><span class="cmd-label">Gamma</span><span>HD</span></div>
+        <div class="cmd-item"><span class="cmd-label">Detail</span><span>Off</span></div>
+        <div class="cmd-item"><span class="cmd-label">Day/Night</span><span>Day</span></div>
+      </div>
+    </div>
+
+    <div class="scene-card" data-scene="2" onclick="selectScene(2)">
+      <div class="scene-icon">🌙</div>
+      <div class="scene-title">IR / Night (Scene 2)</div>
+      <div class="scene-desc">Low-light and IR camera settings. Same image parameters as Day but Day/Night switched to IR mode.</div>
+      <div class="cmd-list">
+        <div class="cmd-item"><span class="cmd-label">Iris Mode</span><span>Manual</span></div>
+        <div class="cmd-item"><span class="cmd-label">Shutter</span><span>Off</span></div>
+        <div class="cmd-item"><span class="cmd-label">Gain</span><span>0 dB</span></div>
+        <div class="cmd-item"><span class="cmd-label">WB Mode</span><span>VAR 4000K</span></div>
+        <div class="cmd-item"><span class="cmd-label">Gamma</span><span>HD</span></div>
+        <div class="cmd-item"><span class="cmd-label">Detail</span><span>Off</span></div>
+        <div class="cmd-item"><span class="cmd-label">Day/Night</span><span>IR Night</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Apply -->
+  <div style="margin-bottom:1.5rem;">
+    <button class="btn btn-primary btn-lg" onclick="applyScene()" id="applyBtn">
+      Apply to All Online Cameras
+    </button>
+    <span id="applyStatus" style="margin-left:1rem;font-size:0.85rem;color:var(--text-muted);"></span>
+  </div>
+
+  <!-- Results -->
+  <div id="resultsArea" style="display:none;">
+    <div class="ccd-card-header">Results</div>
+    <div id="resultsList"></div>
+    <div id="resultSummary" style="font-size:0.8rem;color:var(--text-muted);margin-top:0.5rem;"></div>
+  </div>
+
+</div>
+
+<script>
+  let selectedScene = 1;
+
+  function selectScene(n) {
+    selectedScene = n;
+    document.querySelectorAll('.scene-card').forEach(c => {
+      c.classList.toggle('selected', parseInt(c.dataset.scene) === n);
+    });
+  }
+
+  async function applyScene() {
+    const user = document.getElementById('credUser').value || localStorage.getItem('camUser') || '';
+    const pass = document.getElementById('credPass').value || localStorage.getItem('camPass') || '';
+    const btn = document.getElementById('applyBtn');
+    const statusEl = document.getElementById('applyStatus');
+    const resultsArea = document.getElementById('resultsArea');
+    const resultsList = document.getElementById('resultsList');
+    const summary = document.getElementById('resultSummary');
+
+    if (!user || !pass) { alert('Enter camera credentials first.'); return; }
+
+    btn.disabled = true;
+    btn.textContent = 'Applying…';
+    statusEl.textContent = '';
+    resultsArea.style.display = 'none';
+
+    try {
+      const res = await fetch('/apply_scene_settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scene: selectedScene, username: user, password: pass })
+      });
+      const data = await res.json();
+
+      resultsList.innerHTML = '';
+      let ok = 0, partial = 0, skipped = 0, failed = 0;
+
+      for (const [ip, info] of Object.entries(data.cameras || {})) {
+        const row = document.createElement('div');
+        const st = info.status;
+        if (st === 'ok') { row.className = 'result-row result-ok'; ok++; }
+        else if (st === 'partial') { row.className = 'result-row result-partial'; partial++; }
+        else if (st === 'skipped (offline)') { row.className = 'result-row result-skip'; skipped++; }
+        else { row.className = 'result-row result-fail'; failed++; }
+        row.innerHTML = `<span>${info.number ? info.number + ' — ' : ''}${ip}</span><span>${st}</span>`;
+        resultsList.appendChild(row);
+      }
+
+      summary.textContent = `${ok} OK · ${partial} partial · ${skipped} skipped (offline) · ${failed} failed`;
+      resultsArea.style.display = 'block';
+      statusEl.textContent = data.status === 'success' ? '✓ Complete' : '⚠ Partial';
+      statusEl.style.color = data.status === 'success' ? 'var(--success)' : 'var(--warning)';
+
+    } catch(e) {
+      statusEl.textContent = '✗ Request failed';
+      statusEl.style.color = 'var(--danger)';
+    }
+
+    btn.disabled = false;
+    btn.textContent = 'Apply to All Online Cameras';
+  }
+
+  window.addEventListener('DOMContentLoaded', () => {
+    document.body.classList.add('ready');
+    const u = localStorage.getItem('camUser');
+    const p = localStorage.getItem('camPass');
+    if (u) document.getElementById('credUser').value = u;
+    if (p) document.getElementById('credPass').value = p;
+  });
+</script>
+
+<script type="module">
+  import { setupDarkMode, toggleDarkMode } from '/static/theme.js';
+  setupDarkMode();
+  window.toggleDarkMode = toggleDarkMode;
+</script>
+</body>
+</html>

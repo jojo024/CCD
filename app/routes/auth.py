@@ -15,3 +15,9 @@ async def login(data: dict, request: Request):
         request.session["user"] = username
         return {"status": "logged in"}
     return {"error": "Invalid credentials"}, 401
+
+
+@router.get("/logout")
+async def logout(request: Request):
+    request.session.clear()
+    return {"status": "logged out"}

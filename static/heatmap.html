@@ -1,16 +1,56 @@
 <!DOCTYPE html>
-<html lang="en" class="dark">
+<html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <title>Camera Heatmap</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    tailwind.config = { darkMode: 'class' };
-    if (localStorage.getItem('darkMode') === 'true') {
-      document.documentElement.classList.add('dark');
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>CCD — Heatmap</title>
+  <script>(function(){ if (localStorage.getItem('darkMode') === 'false') document.documentElement.classList.add('light'); })();</script>
+  <link rel="stylesheet" href="/static/css/tokens.css"/>
+  <link rel="stylesheet" href="/static/css/app.css"/>
+  <style>
+    html, body { height: 100%; margin: 0; }
+    body { display: flex; flex-direction: column; }
+    #heatmapContainer { flex: 1; padding: 1rem 1.5rem; overflow-y: auto; }
+    .cam-tile {
+      aspect-ratio: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.75rem;
+      font-weight: 700;
+      border-radius: 6px;
+      background: var(--surface-3);
+      color: var(--text-muted);
+      cursor: default;
+      transition: transform 0.1s;
     }
-  </script>
-  <link rel="stylesheet" href="/static/css/tokens.css">
+    .cam-tile:hover { transform: scale(1.05); }
+    .cam-dot {
+      width: 20px; height: 20px;
+      border-radius: 50%;
+      background: var(--surface-3);
+      cursor: default;
+      transition: background 0.3s;
+    }
+    .loc-label {
+      font-size: 0.75rem;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      margin-bottom: 0.5rem;
+    }
+    .cam-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+      gap: 6px;
+    }
+    .cam-compact {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+  </style>
   <script type="module">
     import { setupDarkMode, toggleDarkMode } from '/static/theme.js';
     import { connectStatusWS } from '/static/ws.js';
@@ -18,167 +58,133 @@
     window.toggleDarkMode = toggleDarkMode;
     connectStatusWS(updateCameraStatus);
   </script>
-  <style>
-    .grid-cols-auto-fit {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(80px, 1fr));
-      gap: 8px;
-    }
-    html, body { height: 100%; margin: 0; padding: 0; }
-    body { display: flex; flex-direction: column; }
-    #heatmapContainer { flex-grow: 1; }
-  </style>
-
 </head>
-<body class="bg-gray-100 dark:bg-gray-900 text-black dark:text-white p-6">
-    <div class="w-full mx-auto mb-6">
-    <div class="flex justify-between items-center">
-        <div class="flex items-center gap-3">
-        <a href="/" class="text-2xl hover:underline">←</a>
-        <h1 class="text-3xl font-bold">Camera Status</h1>
-        </div>
-        <div class="flex gap-2">
-        <button onclick="setStyle('grid')" class="bg-blue-600 text-white px-3 py-1 rounded">Grid</button>
-        <button onclick="setStyle('compact')" class="bg-green-600 text-white px-3 py-1 rounded">List</button>
-        </div>
+<body>
+
+<nav class="ccd-nav">
+  <a href="/" class="nav-brand"><span class="nav-brand-dot"></span>CCD</a>
+  <div class="nav-links">
+    <a href="/" class="nav-link">Dashboard</a>
+    <a href="/heatmap" class="nav-link active">Heatmap</a>
+    <a href="/camera_settings" class="nav-link">Settings</a>
+    <a href="/edit_csv" class="nav-link">Edit CSV</a>
+    <a href="/static/scene_settings.html" class="nav-link">Scenes</a>
+  </div>
+  <div class="nav-actions">
+    <div style="display:flex;gap:0.4rem;">
+      <button class="btn btn-ghost btn-sm" onclick="setStyle('grid')" id="btn-grid">Grid</button>
+      <button class="btn btn-ghost btn-sm" onclick="setStyle('compact')" id="btn-compact">Dots</button>
     </div>
-    </div>
+    <button class="nav-icon-btn" onclick="toggleDarkMode()" id="darkModeIcon" title="Toggle theme">🌙</button>
+  </div>
+</nav>
 
-    <div id="heatmapContainer" class="space-y-6"></div>
-    </div>
+<div id="heatmapContainer"></div>
 
+<script>
+  let currentStyle = localStorage.getItem('preferredLayout') || 'compact';
+  let locationsData = {};
+  let cachedStatus = {};
+  let initialized = false;
 
-  <script>
-    let currentStyle = 'compact';
-    let heatmapInitialized = false;
-    let locationsData = {};
-    let cachedStatus = {};
-
-    function setStyle(style) {
-      currentStyle = style;
-      renderHeatmap(true);
-      updateCameraStatus(cachedStatus);
-    }
-
-        function getStyleClass(style) {
-        if (style === 'compact') return "flex flex-wrap justify-center gap-1 p-2";
-        if (style === 'grid') return "grid grid-cols-auto-fit p-2";
-        return "flex flex-wrap justify-center gap-1 p-2";
-        }
-
-
-
-    function updateCameraStatus(data) {
-      for (const ip in data) {
-        const { status, latency } = data[ip];
-        const ms = Number(latency ?? Infinity);
-        const colorClass = status !== 'online' ? 'bg-red-500'
-          : ms < 20  ? 'bg-green-500'
-          : ms < 50  ? 'bg-yellow-200'
-          : ms < 100 ? 'bg-yellow-400'
-          : ms < 200 ? 'bg-orange-400'
-          : 'bg-red-500';
-
-        document.querySelectorAll(`[data-key="${ip}"]`).forEach(dot => {
-          dot.classList.remove('bg-red-500','bg-green-500','bg-yellow-200','bg-yellow-400','bg-orange-400');
-          dot.classList.add(colorClass);
-          dot.title = `${ip} – ${status} (${latency ?? '∞'}ms)`;
-        });
-      }
-    }
-
-
-
-    function renderHeatmap(force = false) {
-  const container = document.getElementById("heatmapContainer");
-  container.innerHTML = "";
-
-  if (currentStyle === 'grid') {
-    fetch('/locations')
-      .then(res => res.json())
-      .then(locationsData => {
-        let allCams = [];
-        for (const loc in locationsData) {
-          allCams = allCams.concat(locationsData[loc]);
-        }
-
-        const grid = document.createElement("div");
-        grid.className = getStyleClass(currentStyle);
-        allCams.forEach(cam => {
-          const dot = document.createElement("div");
-          dot.className = "camera-tile";
-          dot.innerText = cam.number;
-          dot.title = `${cam.number} - ${cam.url}`;
-          dot.dataset.key = cam.url;
-          grid.appendChild(dot);
-        });
-        container.appendChild(grid);
-        updateCameraStatus(cachedStatus);
-      });
-  } else {
-    Object.keys(locationsData).sort().forEach(loc => {
-      let section = document.getElementById(`section-${loc}`);
-      if (!section || force) {
-        section = document.createElement("div");
-        section.id = `section-${loc}`;
-        if (force) container.appendChild(section);
-
-        const title = document.createElement("h2");
-        title.textContent = loc;
-        title.className = "text-xl font-semibold text-indigo-600 mb-2 text-center";
-        section.innerHTML = '';
-        section.appendChild(title);
-
-        const grid = document.createElement("div");
-        grid.id = `grid-${loc}`;
-        grid.className = getStyleClass(currentStyle);
-
-        locationsData[loc].forEach(cam => {
-          const dot = document.createElement("div");
-          dot.className = "w-6 h-6 rounded-full border-2 border-white";
-          dot.title = `${cam.number} - ${cam.url}`;
-          dot.dataset.key = `${cam.url}`;
-          grid.appendChild(dot);
-        });
-
-        section.appendChild(grid);
-      } else {
-        const grid = document.getElementById(`grid-${loc}`);
-        if (grid) grid.className = getStyleClass(currentStyle);
-      }
-    });
+  function latencyClass(status, latency) {
+    if (status !== 'online') return 'offline';
+    const ms = Number(latency ?? Infinity);
+    if (ms < 20)  return 'lat-5';
+    if (ms < 50)  return 'lat-4';
+    if (ms < 100) return 'lat-3';
+    if (ms < 200) return 'lat-2';
+    return 'lat-1';
   }
-};
 
-    async function fetchData() {
-        try {
-            const [locRes, statusRes] = await Promise.all([
-            heatmapInitialized ? null : fetch('/locations'),
-            fetch('/camera_status')
-            ]);
+  function latencyColor(cls) {
+    const map = { 'lat-5': 'var(--lat-5)', 'lat-4': 'var(--lat-4)', 'lat-3': 'var(--lat-3)', 'lat-2': 'var(--lat-2)', 'lat-1': 'var(--lat-1)', 'offline': 'var(--danger)' };
+    return map[cls] || 'var(--surface-3)';
+  }
 
-            if (!heatmapInitialized) {
-            locationsData = await locRes.json();
-            renderHeatmap();
-            heatmapInitialized = true;
-            }
+  function updateCameraStatus(data) {
+    cachedStatus = data;
+    for (const ip in data) {
+      const { status, latency } = data[ip];
+      const color = latencyColor(latencyClass(status, latency));
+      document.querySelectorAll(`[data-key="${ip}"]`).forEach(el => {
+        el.style.background = color;
+        el.title = `${ip} — ${status} (${latency ?? '∞'}ms)`;
+      });
+    }
+  }
 
-            const statusData = await statusRes.json();
-            cachedStatus = statusData;
-            updateCameraStatus(statusData);
-        } catch (err) {
-            console.error("Heatmap fetch error:", err);
-        }
-        }
+  function setStyle(style) {
+    currentStyle = style;
+    localStorage.setItem('preferredLayout', style);
+    document.getElementById('btn-grid').classList.toggle('btn-primary', style === 'grid');
+    document.getElementById('btn-compact').classList.toggle('btn-primary', style === 'compact');
+    renderHeatmap();
+  }
 
+  function renderHeatmap() {
+    const c = document.getElementById('heatmapContainer');
+    c.innerHTML = '';
 
-    document.addEventListener("DOMContentLoaded", () => {
-        const layout = localStorage.getItem("preferredLayout") || "compact";
-        setStyle(layout); // <- This ensures rendering happens
-        fetchData();
-        setInterval(fetchData, 60000);
+    if (currentStyle === 'grid') {
+      const allCams = Object.values(locationsData).flat();
+      const wrapper = document.createElement('div');
+      wrapper.className = 'cam-grid';
+      wrapper.style.maxWidth = '1400px';
+      allCams.forEach(cam => {
+        const tile = document.createElement('div');
+        tile.className = 'cam-tile';
+        tile.textContent = cam.number;
+        tile.dataset.key = cam.url;
+        tile.title = `${cam.number} — ${cam.url}`;
+        wrapper.appendChild(tile);
+      });
+      c.appendChild(wrapper);
+    } else {
+      Object.keys(locationsData).sort().forEach(loc => {
+        const section = document.createElement('div');
+        section.style.marginBottom = '1.25rem';
+        const label = document.createElement('div');
+        label.className = 'loc-label';
+        label.textContent = loc;
+        const dots = document.createElement('div');
+        dots.className = 'cam-compact';
+        locationsData[loc].forEach(cam => {
+          const dot = document.createElement('div');
+          dot.className = 'cam-dot';
+          dot.dataset.key = cam.url;
+          dot.title = `${cam.number} — ${cam.url}`;
+          dots.appendChild(dot);
         });
+        section.appendChild(label);
+        section.appendChild(dots);
+        c.appendChild(section);
+      });
+    }
+    updateCameraStatus(cachedStatus);
+  }
 
-  </script>
+  async function fetchData() {
+    try {
+      const [locRes, statusRes] = await Promise.all([
+        initialized ? null : fetch('/locations'),
+        fetch('/camera_status')
+      ]);
+      if (!initialized) {
+        locationsData = await locRes.json();
+        initialized = true;
+      }
+      cachedStatus = await statusRes.json();
+      renderHeatmap();
+    } catch(e) { console.error('Heatmap fetch error:', e); }
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    document.body.classList.add('ready');
+    setStyle(currentStyle);
+    fetchData();
+    setInterval(fetchData, 30000);
+  });
+</script>
 </body>
 </html>

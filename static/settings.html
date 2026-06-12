@@ -1,341 +1,166 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Camera Settings</title>
-  <link href="/static/tailwind.min.css" rel="stylesheet">
-  <link rel="stylesheet" href="/static/css/tokens.css">
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>CCD — Camera Settings</title>
+  <script>(function(){ if (localStorage.getItem('darkMode') === 'false') document.documentElement.classList.add('light'); })();</script>
+  <link rel="stylesheet" href="/static/css/tokens.css"/>
+  <link rel="stylesheet" href="/static/css/app.css"/>
   <script>
-    /* Prevent flash of unstyled content — must run before body renders */
-    (function () {
-      if (localStorage.getItem('darkMode') === 'true')
-        document.documentElement.classList.add('dark');
-    })();
-  </script>
-  <style>
-    body { opacity: 0; transition: opacity 0.3s ease-in-out; }
-    body.fade-in { opacity: 1; }
-  </style>
-  <script>
-    document.addEventListener('DOMContentLoaded', () => {
-      document.body.classList.add('fade-in');
-    });
-
     const formats = {
-      "720/59.94p": "01", "720/50p": "02", "1080/59.94i": "04", "1080/50i": "05",
-      "1080/29.97psF": "07", "1080/25psF": "08", "1080/23.98psF": "0A",
-      "1080/59.94p": "10", "1080/50p": "11", "1080/29.97p": "14", "1080/25p": "15",
-      "1080/23.98p (over 59.94i/p)": "16", "2160/29.97p": "17", "2160/25p": "18",
-      "2160/59.94p": "19", "2160/50p": "1A", "2160/23.98p": "1B", "2160/24p": "21",
-      "1080/24p": "22", "1080/23.98p": "23"
+      "720/59.94p":"01","720/50p":"02","1080/59.94i":"04","1080/50i":"05",
+      "1080/29.97psF":"07","1080/25psF":"08","1080/23.98psF":"0A",
+      "1080/59.94p":"10","1080/50p":"11","1080/29.97p":"14","1080/25p":"15",
+      "1080/23.98p (over 59.94i/p)":"16","2160/29.97p":"17","2160/25p":"18",
+      "2160/59.94p":"19","2160/50p":"1A","2160/23.98p":"1B","2160/24p":"21",
+      "1080/24p":"22","1080/23.98p":"23"
     };
-
-    const reverseFormats = Object.fromEntries(
-      Object.entries(formats).map(([k, v]) => ["0X" + v.toUpperCase(), k])
-    );
-
+    const reverseFormats = Object.fromEntries(Object.entries(formats).map(([k,v]) => ["0X"+v.toUpperCase(), k]));
     function getFrequencyDomain(hex) {
-      const map = {
-        "01": "0", "04": "0", "07": "0", "0A": "0", "10": "0", "14": "0", "16": "0", "17": "0", "19": "0", "1B": "0",
-        "02": "1", "05": "1", "08": "1", "11": "1", "15": "1", "18": "1", "1A": "1",
-        "21": "2", "22": "2", "23": "3"
-      };
-      return map[hex.toUpperCase()] || "";
+      return ({"01":"0","04":"0","07":"0","0A":"0","10":"0","14":"0","16":"0","17":"0","19":"0","1B":"0","02":"1","05":"1","08":"1","11":"1","15":"1","18":"1","1A":"1","21":"2","22":"2","23":"3"})[hex.toUpperCase()] || "";
+    }
+    let cameraStatus = [];
+    function updateCameraStatus(data) { cameraStatus = Object.values(data || {}); checkFormatMismatches(); }
+    function connectStatusWS() {
+      const ws = new WebSocket("ws://" + window.location.host + "/ws/status");
+      ws.onmessage = e => { try { const d = JSON.parse(e.data); if (d.type === "status") updateCameraStatus(d.data); } catch{} };
+      ws.onclose = () => setTimeout(connectStatusWS, 5000);
+    }
+    function wait(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+    async function checkFormatMismatches() {
+      const sel = document.getElementById("formatSelect").value;
+      const selHex = formats[sel];
+      const out = document.getElementById("mismatchList");
+      const res = document.getElementById("result");
+      out.innerHTML = ""; res.innerHTML = "";
+      localStorage.setItem("lastFormat", sel);
+      let cams = cameraStatus;
+      if (!cams.length) {
+        try { cams = (await (await fetch("/get_camera_status")).json()).cameras || []; } catch { out.innerHTML = `<span style="color:var(--danger)">Failed to load camera status</span>`; return; }
+      }
+      const online = cams.filter(c => c.status === "online");
+      const mismatched = online.filter(c => c.format?.replace(/^0x/i,'').toUpperCase().padStart(2,'0') !== selHex);
+      if (!online.length) { out.innerHTML = `<span style="color:var(--text-muted)">No cameras online.</span>`; return; }
+      if (!mismatched.length) { out.innerHTML = `<span style="color:var(--success)">✓ All online cameras match selected format.</span>`; return; }
+      out.innerHTML = `<div style="color:var(--warning);font-weight:600;margin-bottom:0.5rem;">${mismatched.length} camera(s) will be updated:</div>`
+        + mismatched.map(c => {
+          const h = c.format?.replace(/^0x/i,'').toUpperCase().padStart(2,'0');
+          return `<div style="font-size:0.8rem;color:var(--text-muted);">${c.number} (${c.ip}) — current: ${reverseFormats["0X"+h] || h || 'Unknown'}</div>`;
+        }).join('');
     }
 
-    function updateCameraStatus(data) {
-      cameraStatus = Object.values(data || {});
+    async function updateSettings() {
+      const sel = document.getElementById("formatSelect").value;
+      const u = localStorage.getItem("camUser"), p = localStorage.getItem("camPass");
+      const selHex = formats[sel], selDomain = getFrequencyDomain(selHex);
+      const res = document.getElementById("result");
+      if (!u || !p) return alert("Log in first.");
+      res.innerHTML = `<span style="color:var(--accent-2)">Refreshing camera info…</span>`;
+      await fetch("/refresh_camera_info", {method:"POST"});
+      const cams = (await (await fetch("/get_camera_status")).json()).cameras || [];
+      const changingDomain = cams.filter(c => c.status === "online").some(c => {
+        const h = c.format?.replace(/^0x/i,'').toUpperCase().padStart(2,'0');
+        return getFrequencyDomain(h) !== selDomain;
+      });
+      if (changingDomain) {
+        if (!confirm("Frequency domain change will reboot affected cameras. Continue?")) return;
+        res.innerHTML = `<span style="color:var(--warning)">Switching frequency domain…</span>`;
+        const fr = await (await fetch("/update_camera_frequency", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({format:sel, username:u, password:p})})).json();
+        const rebooting = fr.rebooting || [];
+        res.innerHTML = `<span style="color:var(--warning)">Waiting for ${rebooting.length} camera(s) to reboot… (30 s)</span>`;
+        await wait(30000);
+        let online = [];
+        for (let i = 0; i < 10 && online.length < rebooting.length; i++) {
+          const st = await (await fetch("/get_camera_status")).json();
+          online = rebooting.filter(ip => st.cameras.some(c => c.ip === ip && c.status === "online"));
+          await wait(3000);
+        }
+      }
+      res.innerHTML = `<span style="color:var(--accent-2)">Applying format…</span>`;
+      const result = await (await fetch("/apply_camera_format", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({format:sel, username:u, password:p})})).json();
+      res.innerHTML = '';
+      if (result.updated?.length) res.innerHTML += `<div style="color:var(--success)">✓ Updated: ${result.updated.join(", ")}</div>`;
+      if (result.already_correct?.length) res.innerHTML += `<div style="color:var(--warning)">Already correct: ${result.already_correct.join(", ")}</div>`;
+      if (result.failed?.length) res.innerHTML += `<div style="color:var(--danger)">✗ Failed: ${result.failed.join(", ")}</div>`;
+      await wait(2000);
+      await fetch("/refresh_camera_info", {method:"POST"});
+      await wait(1000);
       checkFormatMismatches();
     }
 
-    function connectStatusWS() {
-      const ws = new WebSocket("ws://" + window.location.host + "/ws/status");
-      ws.onmessage = (event) => {
-        try {
-          const data = JSON.parse(event.data);
-          if (data.type === "status") {
-            updateCameraStatus(data.data);
-          }
-        } catch (err) {
-          console.error("WebSocket parse error:", err);
-        }
-      };
-      ws.onclose = () => setTimeout(connectStatusWS, 5000);
+    async function syncTime() {
+      const u = localStorage.getItem("camUser"), p = localStorage.getItem("camPass");
+      if (!u || !p) return alert("Log in first.");
+      const r = await fetch('/sync_time', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({username:u, password:p})});
+      const d = await r.json();
+      alert(d.status === 'success' ? "Time synced." : "Partial — failed: " + (d.failed||[]).join(", "));
     }
 
-    function wait(ms) {
-      return new Promise(resolve => setTimeout(resolve, ms));
+    async function promptSceneBackup() {
+      const n = prompt("Camera number to copy scenes from:");
+      if (!n) return;
+      const cam = cameraStatus.find(c => c.number == n);
+      if (!cam) return alert("Camera not found.");
+      const u = localStorage.getItem("camUser"), p = localStorage.getItem("camPass");
+      if (!u || !p) return alert("Log in first.");
+      const res = await fetch("/copy_scenes", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({ip:cam.ip, username:u, password:p})});
+      const d = await res.json();
+      alert(res.ok ? "Scenes copied." : "Error: " + d.error);
     }
-
-
-    let cameraStatus = [];
-    let rebootingIPs = [];
-
-   async function checkFormatMismatches() {
-      const selectedFormat = document.getElementById("formatSelect").value;
-      const selectedHex = formats[selectedFormat];
-      const mismatchOutput = document.getElementById("mismatchList");
-      const resultBox = document.getElementById("result");
-
-      mismatchOutput.innerHTML = "";
-      resultBox.innerHTML = "";
-      localStorage.setItem("lastFormat", selectedFormat);
-
-      let cams = cameraStatus;
-
-      // If WebSocket hasn't populated yet, fall back to fetch
-      if (!cams || cams.length === 0) {
-        try {
-          const res = await fetch("/get_camera_status");
-          const data = await res.json();
-          cams = data.cameras || [];
-        } catch (err) {
-          console.error("Failed to fetch camera status:", err);
-          mismatchOutput.innerHTML = `<div class='text-red-500'>Failed to load camera status</div>`;
-          return;
-        }
-      }
-
-      const onlineCams = cams.filter(cam => cam.status === "online");
-      const mismatched = onlineCams.filter(cam => {
-        const camHex = cam.format?.replace(/^0x/i, '').toUpperCase().padStart(2, '0');
-        return camHex !== selectedHex;
-      });
-
-      if (onlineCams.length === 0) {
-        mismatchOutput.innerHTML = `<div class='text-gray-400'>No cameras online.</div>`;
-        return;
-      }
-
-      if (mismatched.length === 0) {
-        mismatchOutput.innerHTML = `<div class='text-green-500'>All online cameras match the selected format.</div>`;
-        return;
-      }
-
-      const header = document.createElement("div");
-      header.className = "text-yellow-400 font-semibold mb-2";
-      header.textContent = "Cameras that will be updated:";
-      mismatchOutput.appendChild(header);
-
-      mismatched.forEach(cam => {
-        const camHex = cam.format?.replace(/^0x/i, '').toUpperCase().padStart(2, '0');
-        const readableFormat = reverseFormats["0X" + camHex] || camHex || 'Unknown';
-        const line = document.createElement("div");
-        line.textContent = `${cam.number} (${cam.ip}) - Current: ${readableFormat}`;
-        mismatchOutput.appendChild(line);
-      });
-    }
-
-      async function updateSettings() {
-        const selectedFormat = document.getElementById("formatSelect").value;
-        const username = localStorage.getItem("camUser");
-        const password = localStorage.getItem("camPass");
-        const selectedHex = formats[selectedFormat];
-        const selectedDomain = getFrequencyDomain(selectedHex);
-        const resultBox = document.getElementById("result");
-
-        if (!username || !password) return alert("Login first");
-
-        resultBox.innerHTML = `<div class="text-blue-400">Applying format, please wait...</div>`;
-
-        // Pull current format info first
-        await fetch("/refresh_camera_info", { method: "POST" });
-
-        const statusRes = await fetch("/get_camera_status");
-        const cameraData = await statusRes.json();
-        const cams = cameraData.cameras || [];
-
-        const onlineCams = cams.filter(cam => cam.status === "online");
-        const changingDomain = onlineCams.some(cam => {
-          const camHex = cam.format?.replace(/^0x/i, '').toUpperCase().padStart(2, '0');
-          const camDomain = getFrequencyDomain(camHex);
-          return camDomain !== selectedDomain;
-        });
-
-        if (changingDomain) {
-          const confirmReboot = confirm("This will reboot affected cameras due to frequency domain change. Continue?");
-          if (!confirmReboot) return;
-
-          const freqRes = await fetch("/update_camera_frequency", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ format: selectedFormat, username, password })
-          });
-
-          const freqResult = await freqRes.json();
-          const rebooting = freqResult.rebooting || [];
-
-          resultBox.innerHTML = `<div class='text-yellow-400'>Waiting for cameras to reboot...</div>`;
-
-          await wait(30000); // Initial wait
-
-          // Poll until rebooted cameras are online
-          let online = [];
-          for (let i = 0; i < 10 && online.length < rebooting.length; i++) {
-            const status = await fetch("/get_camera_status").then(r => r.json());
-            online = rebooting.filter(ip => status.cameras.some(c => c.ip === ip && c.status === "online"));
-            await wait(3000);
-          }
-        }
-
-        // Apply Format
-        const res = await fetch("/apply_camera_format", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ format: selectedFormat, username, password })
-        });
-
-        const result = await res.json();
-        resultBox.innerHTML = "";
-
-        if (result.updated?.length) {
-          const updated = document.createElement("div");
-          updated.className = "text-green-500 font-semibold mb-2";
-          updated.textContent = `Updated: ${result.updated.join(", ")}`;
-          resultBox.appendChild(updated);
-        }
-
-        if (result.already_correct?.length) {
-          const correct = document.createElement("div");
-          correct.className = "text-yellow-500 font-semibold mb-2";
-          correct.innerHTML = `Already correct:<br>` + result.already_correct.map(c => `- ${c}`).join("<br>");
-          resultBox.appendChild(correct);
-        }
-
-        if (result.failed?.length) {
-          const fail = document.createElement("div");
-          fail.className = "text-red-500 font-semibold mb-2";
-          fail.innerHTML = `Failed:<br>` + result.failed.map(c => `- ${c}`).join("<br>");
-          resultBox.appendChild(fail);
-        }
-
-        // 🔁 Wait for backend to update formats and push over socket
-        await wait(2000);
-        await fetch("/refresh_camera_info", { method: "POST" });
-        await wait(1000);
-
-        // ❗ Final step: wait for WebSocket push to complete
-        await wait(1000);
-        checkFormatMismatches();
-      }
-
-
-
 
     window.onload = async () => {
-      const select = document.getElementById("formatSelect");
-      for (const key in formats) {
-        const option = document.createElement("option");
-        option.value = key;
-        option.text = key;
-        select.appendChild(option);
-      }
-
-      const lastFormat = localStorage.getItem("lastFormat");
-      if (lastFormat && formats[lastFormat]) {
-        select.value = lastFormat;
-      }
-
-      await fetch("/refresh_camera_info", { method: "POST" });
+      document.body.classList.add('ready');
+      const sel = document.getElementById("formatSelect");
+      for (const k in formats) { const o = document.createElement("option"); o.value = k; o.text = k; sel.appendChild(o); }
+      const last = localStorage.getItem("lastFormat");
+      if (last && formats[last]) sel.value = last;
+      await fetch("/refresh_camera_info", {method:"POST"});
       connectStatusWS();
     };
-
-
-    async function syncTime() {
-    const username = localStorage.getItem("camUser");
-    const password = localStorage.getItem("camPass");
-
-    if (!username || !password) {
-        alert("Please log in first.");
-        return;
-    }
-
-    const res = await fetch('/sync_time', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, password })
-    });
-
-    const result = await res.json();
-    alert(result.status === 'success' ? "Time synced successfully!" : "Some cameras failed: " + (result.failed || []).join(", "));
-    }
   </script>
-  <script>
-    async function promptSceneBackup() {
-    const camNumber = prompt("Enter camera number to back up scenes from:");
-    if (!camNumber) return;
-
-    const cam = cameraStatus.find(c => c.number == camNumber);
-
-
-    if (!cam) {
-        alert("Camera not found.");
-        return;
-    }
-
-    const username = localStorage.getItem("camUser");
-    const password = localStorage.getItem("camPass");
-
-    if (!username || !password) {
-        alert("Please log in first.");
-        return;
-    }
-
-    const res = await fetch("/copy_scenes", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-        ip: cam.ip,
-        model: cam.model || "AW-UNKNOWN",
-        username,
-        password
-        })
-    });
-
-    const result = await res.json();
-    if (res.ok) {
-        alert("Scenes backed up:\n" + result.files.join("\n"));
-    } else {
-        alert("Error: " + result.error);
-    }
-    }
-    </script>
-
 </head>
-<body class="bg-gray-100 dark:bg-gray-900 text-black dark:text-white min-h-screen p-6 transition-colors duration-300">
-  <div class="max-w-4xl mx-auto">
-    <div class="mb-6">
-      <div class="flex justify-between items-center mb-2">
-        <div class="flex items-center gap-3">
-          <a href="/" class="text-2xl hover:underline">←</a>
-          <h1 class="text-2xl font-bold">Camera Settings</h1>
-        </div>
-        <button onclick="toggleDarkMode()" class="text-2xl" id="darkModeIcon">🌙</button>
-      </div>
-      <div class="flex flex-wrap gap-3">
-        <button onclick="syncTime()" class="bg-gray-600 text-white px-4 py-1 rounded hover:bg-gray-700">Sync Time</button>
-        <button onclick="promptSceneBackup()" class="bg-purple-600 text-white px-4 py-1 rounded hover:bg-purple-700">Copy Scenes</button>
-        <a href="/static/scene_settings.html"><button class="bg-indigo-600 text-white px-4 py-1 rounded hover:bg-indigo-700">Scene Settings</button></a>
-      </div>
-    </div>
+<body>
 
-    <div class="bg-white dark:bg-gray-800 p-4 rounded-lg shadow-md mb-4 border border-gray-200 dark:border-gray-700">
-      <label for="formatSelect" class="block text-sm font-medium mb-2">Select Camera Format</label>
-      <select id="formatSelect" onchange="checkFormatMismatches()"
-              class="w-full p-2 rounded bg-gray-100 dark:bg-gray-700 text-black dark:text-white border border-gray-300 dark:border-gray-600">
-      </select>
-      <button onclick="updateSettings()" class="mt-4 px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded text-white">Apply Format</button>
-    </div>
+<nav class="ccd-nav">
+  <a href="/" class="nav-brand"><span class="nav-brand-dot"></span>CCD</a>
+  <div class="nav-links">
+    <a href="/" class="nav-link">Dashboard</a>
+    <a href="/heatmap" class="nav-link">Heatmap</a>
+    <a href="/camera_settings" class="nav-link active">Settings</a>
+    <a href="/edit_csv" class="nav-link">Edit CSV</a>
+    <a href="/static/scene_settings.html" class="nav-link">Scenes</a>
+  </div>
+  <div class="nav-actions">
+    <button class="nav-icon-btn" onclick="toggleDarkMode()" id="darkModeIcon" title="Toggle theme">🌙</button>
+  </div>
+</nav>
 
-    <div id="mismatchList" class="mb-6 text-sm"></div>
-    <div id="result" class="mt-6 text-sm"></div>
+<div class="ccd-page-sm">
+
+  <div class="ccd-toolbar" style="margin-bottom:1.5rem;">
+    <button class="btn btn-neutral" onclick="syncTime()">⏱ Sync Time</button>
+    <button class="btn btn-neutral" onclick="promptSceneBackup()">↓ Copy Scenes</button>
+    <a href="/static/scene_settings.html" class="btn btn-primary">Scene Settings</a>
   </div>
 
-  <script type="module">
-    import { setupDarkMode, toggleDarkMode } from '/static/theme.js';
-    setupDarkMode();
-    window.toggleDarkMode = toggleDarkMode;
-  </script>
+  <div class="ccd-card" style="margin-bottom:1rem;">
+    <div class="ccd-card-header">Video Format</div>
+    <label style="font-size:0.85rem;color:var(--text-muted);display:block;margin-bottom:0.5rem;">Select target format</label>
+    <select id="formatSelect" onchange="checkFormatMismatches()" class="ccd-select" style="margin-bottom:1rem;"></select>
+    <div id="mismatchList" style="font-size:0.85rem;margin-bottom:1rem;"></div>
+    <button class="btn btn-primary" onclick="updateSettings()">Apply Format to All Cameras</button>
+  </div>
+
+  <div id="result" style="font-size:0.875rem;margin-top:0.75rem;"></div>
+
+</div>
+
+<script type="module">
+  import { setupDarkMode, toggleDarkMode } from '/static/theme.js';
+  setupDarkMode();
+  window.toggleDarkMode = toggleDarkMode;
+</script>
 </body>
 </html>
