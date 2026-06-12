@@ -3,46 +3,47 @@
 <head>
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <title>CCD — Edit CSV</title>
+  <title>CCD — Camera Inventory</title>
   <script>(function(){ if (localStorage.getItem('darkMode') === 'false') document.documentElement.classList.add('light'); })();</script>
   <link rel="stylesheet" href="/static/css/tokens.css"/>
   <link rel="stylesheet" href="/static/css/app.css"/>
   <style>
-    td, th {
-      border: 1px solid var(--border);
-      padding: 5px 8px;
-      min-width: 120px;
-      position: relative;
+    .inv-table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+    .inv-table th {
+      background: var(--surface-2); border-bottom: 1px solid var(--border);
+      padding: 0.5rem 0.75rem; text-align: left; font-size: 0.72rem;
+      font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase;
+      color: var(--text-muted); white-space: nowrap;
     }
-    th { background: var(--surface-2); font-size: 0.75rem; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
-    td input {
-      background: transparent;
-      border: none;
-      width: 100%;
-      color: var(--text);
-      font-size: 0.8rem;
-      outline: none;
+    .inv-table td { padding: 0.45rem 0.75rem; border-bottom: 1px solid var(--border-dim); vertical-align: middle; }
+    .inv-table tr:hover td { background: var(--surface-2); }
+    .inv-table tr.editing td { background: var(--accent-glow); }
+    .cell-input {
+      background: var(--surface-3); border: 1px solid var(--accent); color: var(--text);
+      border-radius: 4px; padding: 0.25rem 0.5rem; font-size: 0.82rem;
+      width: 100%; outline: none;
     }
-    td.selected { background: var(--accent-glow); }
-    .context-menu {
-      position: fixed;
-      z-index: 200;
-      background: var(--surface-2);
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      overflow: hidden;
-      box-shadow: 0 8px 24px rgba(0,0,0,0.4);
-      min-width: 140px;
+    .cell-select {
+      background: var(--surface-3); border: 1px solid var(--accent); color: var(--text);
+      border-radius: 4px; padding: 0.25rem 0.4rem; font-size: 0.82rem; outline: none;
     }
-    .context-menu-item {
-      padding: 0.5rem 1rem;
-      font-size: 0.85rem;
-      cursor: pointer;
-      color: var(--text);
+    .badge {
+      display: inline-block; padding: 1px 7px; border-radius: 99px;
+      font-size: 0.7rem; font-weight: 600;
     }
-    .context-menu-item:hover { background: var(--surface-3); }
-    .fade-out { transition: opacity 1s ease-out; opacity: 0; }
-    table { border-collapse: collapse; width: 100%; }
+    .badge-active   { background: rgba(34,197,94,0.15); color: var(--success); }
+    .badge-inactive { background: rgba(239,68,68,0.12); color: var(--danger); }
+    .badge-type     { background: var(--accent-glow); color: var(--accent-2); }
+    .row-btn { padding: 0.2rem 0.55rem; font-size: 0.75rem; border-radius: 4px; border: 1px solid var(--border); background: none; color: var(--text-muted); cursor: pointer; transition: background 0.12s, color 0.12s; }
+    .row-btn:hover { background: var(--surface-3); color: var(--text); }
+    .row-btn.danger:hover { border-color: var(--danger); color: var(--danger); }
+    .row-btn.save   { border-color: var(--accent); color: var(--accent-2); }
+    .row-btn.save:hover { background: var(--accent-glow); }
+    #toastBar { position:fixed; bottom:1.5rem; right:1.5rem; display:flex; flex-direction:column; gap:0.4rem; z-index:300; pointer-events:none; }
+    .toast { padding:0.6rem 1.1rem; border-radius:7px; font-size:0.82rem; border: 1px solid var(--border); backdrop-filter: blur(8px); transition: opacity 0.4s; }
+    .toast-ok   { background: rgba(34,197,94,0.2); color: var(--success); border-color: rgba(34,197,94,0.3); }
+    .toast-err  { background: rgba(239,68,68,0.2); color: var(--danger); border-color: rgba(239,68,68,0.3); }
+    .add-row td { background: var(--surface-2); }
   </style>
 </head>
 <body>
@@ -53,238 +54,258 @@
     <a href="/" class="nav-link">Dashboard</a>
     <a href="/heatmap" class="nav-link">Heatmap</a>
     <a href="/camera_settings" class="nav-link">Settings</a>
-    <a href="/edit_csv" class="nav-link active">Edit CSV</a>
+    <a href="/edit_csv" class="nav-link active">Inventory</a>
     <a href="/static/scene_settings.html" class="nav-link">Scenes</a>
   </div>
   <div class="nav-actions">
-    <button class="nav-icon-btn" onclick="toggleDarkMode()" id="darkModeIcon" title="Toggle theme">🌙</button>
+    <button class="nav-icon-btn" onclick="toggleDarkMode()" id="darkModeIcon">🌙</button>
   </div>
 </nav>
 
-<div style="padding:1rem 1.5rem;max-width:1400px;margin:0 auto;">
+<div style="padding:1rem 1.5rem;max-width:1500px;margin:0 auto;">
+
   <div class="ccd-toolbar">
-    <button class="btn btn-primary" onclick="addRow()">+ Row</button>
-    <button class="btn btn-neutral" onclick="addColumn()">+ Column</button>
-    <button class="btn btn-success" onclick="saveCSV()">Save</button>
-    <button class="btn btn-neutral" onclick="window.location.href='/get_csv'">↓ Download</button>
-    <label class="btn btn-neutral" style="cursor:pointer;">
-      ↑ Upload
-      <input type="file" id="uploadInput" accept=".csv" style="display:none"/>
+    <button class="btn btn-primary" onclick="startAddRow()">+ Add Camera</button>
+    <label class="btn btn-neutral" style="cursor:pointer;" title="Import cameras from a CameraSetup.csv file">
+      ↑ Import CSV
+      <input type="file" id="csvUpload" accept=".csv" style="display:none"/>
     </label>
-    <div id="status" style="font-size:0.8rem;color:var(--text-muted);display:flex;align-items:center;gap:0.4rem;"></div>
+    <button class="btn btn-neutral" onclick="window.location.href='/get_csv'" title="Download current inventory as CSV">↓ Export CSV</button>
+    <div style="flex:1"></div>
+    <div style="position:relative;">
+      <input id="searchInput" type="text" placeholder="Search…" oninput="filterTable()"
+        style="background:var(--surface-2);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:0.35rem 0.75rem;font-size:0.82rem;outline:none;width:200px;"/>
+    </div>
+    <span id="countLabel" style="font-size:0.8rem;color:var(--text-muted);white-space:nowrap;"></span>
   </div>
 
-  <div style="overflow:auto;max-height:calc(100vh - 140px);border:1px solid var(--border);border-radius:8px;">
-    <table id="csvTable"></table>
+  <div style="overflow:auto;border:1px solid var(--border);border-radius:8px;max-height:calc(100vh - 130px);">
+    <table class="inv-table" id="invTable">
+      <thead>
+        <tr>
+          <th onclick="sortBy('number')" style="cursor:pointer;"># ↕</th>
+          <th>Name</th>
+          <th onclick="sortBy('ip')" style="cursor:pointer;">IP / Hostname ↕</th>
+          <th onclick="sortBy('location')" style="cursor:pointer;">Location ↕</th>
+          <th>Type</th>
+          <th>Colour</th>
+          <th>Active</th>
+          <th style="width:110px;"></th>
+        </tr>
+      </thead>
+      <tbody id="tableBody"></tbody>
+    </table>
   </div>
 </div>
 
-<div id="contextMenu" class="context-menu hidden">
-  <div class="context-menu-item" onclick="insertRowAbove()">Insert row above</div>
-  <div class="context-menu-item" onclick="insertRowBelow()">Insert row below</div>
-  <div class="context-menu-item" onclick="deleteSelectedRows()" style="color:var(--danger)">Delete row</div>
-</div>
+<div id="toastBar"></div>
 
 <script>
-  let selectedCells = [], lastSelected = null, dragData = null;
-  let undoStack = [], redoStack = [];
-  let contextRow = null;
+  let cameras = [];
+  let sortCol = 'location', sortDir = 1;
+  const CAMERA_TYPES = ['panasonic', 'sony', 'blackmagic'];
 
-  function detectDelimiter(text) {
-    const line = text.split(/\r?\n/)[0];
-    const c = {',': (line.match(/,/g)||[]).length, ';': (line.match(/;/g)||[]).length, '\t': (line.match(/\t/g)||[]).length};
-    return Object.entries(c).reduce((a,b) => b[1]>a[1] ? b : a)[0];
+  async function loadCameras() {
+    try {
+      cameras = await (await fetch('/api/cameras')).json();
+      renderTable();
+    } catch(e) { toast('Failed to load cameras: ' + e.message, true); }
   }
 
-  function parseCSV(text, delim) {
-    return text.trim().split(/\r?\n/).map(l => l.split(delim));
+  function sortBy(col) {
+    if (sortCol === col) sortDir *= -1;
+    else { sortCol = col; sortDir = 1; }
+    renderTable();
   }
 
-  function createTable(data) {
-    const table = document.getElementById('csvTable');
-    table.innerHTML = '';
-    const cols = Math.max(...data.map(r => r.length));
-    data.forEach((row, ri) => {
-      const tr = document.createElement('tr');
-      for (let ci = 0; ci < cols; ci++) {
-        const el = ri === 0 ? document.createElement('th') : document.createElement('td');
-        const input = document.createElement('input');
-        input.value = row[ci] || '';
-        if (ri === 0) input.style.fontWeight = '600';
-        input.addEventListener('focus', e => handleFocus(e, el));
-        el.appendChild(input);
-        if (ri > 0) el.addEventListener('mousedown', e => startDrag(e, el, ri, ci));
-        tr.appendChild(el);
-      }
-      table.appendChild(tr);
-    });
+  function filterTable() {
+    renderTable();
   }
 
-  function handleFocus(e, td) {
-    clearSelection();
-    td.classList.add('selected');
-    selectedCells = [td];
-    const ri = [...td.parentElement.parentElement.children].indexOf(td.parentElement);
-    const ci = [...td.parentElement.children].indexOf(td);
-    lastSelected = {row: ri, col: ci};
-    contextRow = td.parentElement;
-  }
-
-  function clearSelection() {
-    document.querySelectorAll('#csvTable td.selected').forEach(td => td.classList.remove('selected'));
-    selectedCells = [];
-  }
-
-  function startDrag(e, td, row, col) {
-    const val = td.querySelector('input').value;
-    dragData = {startRow:row, startCol:col, value:val, cells:[], initial:getData()};
-    const move = ev => handleDrag(ev, row, col, val);
-    const up = () => {
-      if (dragData?.cells.length) { undoStack.push(dragData.initial); redoStack = []; }
-      document.removeEventListener('mousemove', move);
-      document.removeEventListener('mouseup', up);
-      dragData = null;
-    };
-    document.addEventListener('mousemove', move);
-    document.addEventListener('mouseup', up);
-  }
-
-  function handleDrag(e, row, col, value) {
-    const cell = document.elementFromPoint(e.clientX, e.clientY)?.closest('td');
-    if (!cell?.querySelector('input')) return;
-    const ri = [...cell.parentElement.parentElement.children].indexOf(cell.parentElement);
-    const ci = [...cell.parentElement.children].indexOf(cell);
-    const isNum = !isNaN(value), base = parseFloat(value);
-    if (dragData.cells.length) dragData.cells.forEach(c => c.classList.remove('selected'));
-    dragData.cells = [];
-    const table = document.getElementById('csvTable');
-    for (let r = Math.min(row,ri); r <= Math.max(row,ri); r++) {
-      for (let c = Math.min(col,ci); c <= Math.max(col,ci); c++) {
-        const t = table.rows[r]?.cells[c];
-        if (t?.querySelector('input')) {
-          t.classList.add('selected');
-          t.querySelector('input').value = isNum ? base + (r-row) + (c-col) : value;
-          dragData.cells.push(t);
-        }
-      }
-    }
-  }
-
-  document.addEventListener('contextmenu', e => {
-    const td = e.target.closest('td');
-    if (!td?.querySelector('input')) return;
-    e.preventDefault();
-    contextRow = td.parentElement;
-    clearSelection(); td.classList.add('selected'); selectedCells = [td];
-    const menu = document.getElementById('contextMenu');
-    menu.style.top = e.clientY + 'px'; menu.style.left = e.clientX + 'px';
-    menu.classList.remove('hidden');
-    document.addEventListener('click', () => menu.classList.add('hidden'), {once:true});
-  });
-
-  function getData() {
-    return [...document.querySelectorAll('#csvTable tr')].map(tr =>
-      [...tr.querySelectorAll('td input, th input')].map(i => i.value.trim())
+  function renderTable() {
+    const q = document.getElementById('searchInput').value.toLowerCase();
+    let filtered = cameras.filter(c =>
+      !q || [c.number, c.name, c.ip, c.location, c.camera_type, c.colour].some(v => (v||'').toLowerCase().includes(q))
     );
-  }
-
-  function addRow() {
-    const table = document.getElementById('csvTable');
-    const cols = table.rows[0]?.cells.length || 3;
-    const tr = document.createElement('tr');
-    for (let i = 0; i < cols; i++) {
-      const td = document.createElement('td');
-      const input = document.createElement('input');
-      input.addEventListener('focus', e => handleFocus(e, td));
-      td.appendChild(input);
-      td.addEventListener('mousedown', e => startDrag(e, td, table.rows.length, i));
-      tr.appendChild(td);
-    }
-    table.appendChild(tr);
-  }
-
-  function addColumn() {
-    document.querySelectorAll('#csvTable tr').forEach((tr, r) => {
-      const el = r === 0 ? document.createElement('th') : document.createElement('td');
-      const input = document.createElement('input');
-      input.addEventListener('focus', e => handleFocus(e, el));
-      el.appendChild(input);
-      tr.appendChild(el);
+    filtered.sort((a, b) => {
+      const av = (a[sortCol] || '').toString().toLowerCase();
+      const bv = (b[sortCol] || '').toString().toLowerCase();
+      return av < bv ? -sortDir : av > bv ? sortDir : 0;
     });
+
+    const body = document.getElementById('tableBody');
+    body.innerHTML = '';
+
+    filtered.forEach(cam => {
+      const tr = document.createElement('tr');
+      tr.dataset.id = cam.id;
+      tr.innerHTML = `
+        <td>${cam.number || '—'}</td>
+        <td>${cam.name || '<span style="color:var(--text-dim)">—</span>'}</td>
+        <td><a href="http://${cam.ip}" target="_blank" style="color:var(--accent-2);text-decoration:none;"
+               onmouseover="this.style.textDecoration='underline'" onmouseout="this.style.textDecoration='none'"
+               onclick="event.stopPropagation()">${cam.ip}</a></td>
+        <td>${cam.location}</td>
+        <td><span class="badge badge-type">${cam.camera_type}</span></td>
+        <td style="color:var(--text-muted);font-size:0.8rem;">${cam.colour || '—'}</td>
+        <td><span class="badge ${cam.active ? 'badge-active' : 'badge-inactive'}">${cam.active ? 'Active' : 'Inactive'}</span></td>
+        <td>
+          <button class="row-btn" onclick="startEdit(${cam.id})">Edit</button>
+          <button class="row-btn danger" onclick="deleteCamera(${cam.id}, '${cam.ip}')">Delete</button>
+        </td>
+      `;
+      body.appendChild(tr);
+    });
+
+    document.getElementById('countLabel').textContent = `${filtered.length} of ${cameras.length} cameras`;
   }
 
-  function insertRowAbove() {
-    if (!contextRow) return;
-    undoStack.push(getData()); redoStack = [];
-    const cols = contextRow.cells.length;
+  function startEdit(id) {
+    const cam = cameras.find(c => c.id === id);
+    if (!cam) return;
+    const tr = document.querySelector(`tr[data-id="${id}"]`);
+    tr.classList.add('editing');
+    tr.innerHTML = `
+      <td><input class="cell-input" style="width:60px" value="${cam.number}" id="e_number"/></td>
+      <td><input class="cell-input" value="${cam.name}" id="e_name"/></td>
+      <td><input class="cell-input" value="${cam.ip}" id="e_ip"/></td>
+      <td><input class="cell-input" value="${cam.location}" id="e_location"/></td>
+      <td>
+        <select class="cell-select" id="e_type">
+          ${CAMERA_TYPES.map(t => `<option ${t === cam.camera_type ? 'selected' : ''}>${t}</option>`).join('')}
+        </select>
+      </td>
+      <td><input class="cell-input" style="width:80px" value="${cam.colour}" id="e_colour"/></td>
+      <td>
+        <select class="cell-select" id="e_active">
+          <option value="true"  ${cam.active ? 'selected' : ''}>Active</option>
+          <option value="false" ${!cam.active ? 'selected' : ''}>Inactive</option>
+        </select>
+      </td>
+      <td>
+        <button class="row-btn save" onclick="saveEdit(${id})">Save</button>
+        <button class="row-btn" onclick="loadCameras()">Cancel</button>
+      </td>
+    `;
+    document.getElementById('e_number').focus();
+    tr.querySelector('#e_ip').addEventListener('keydown', e => { if (e.key === 'Enter') saveEdit(id); });
+  }
+
+  async function saveEdit(id) {
+    const payload = {
+      ip:          document.getElementById('e_ip').value.trim(),
+      number:      document.getElementById('e_number').value.trim(),
+      name:        document.getElementById('e_name').value.trim(),
+      location:    document.getElementById('e_location').value.trim(),
+      camera_type: document.getElementById('e_type').value,
+      colour:      document.getElementById('e_colour').value.trim(),
+      active:      document.getElementById('e_active').value === 'true',
+      model_hint:  cameras.find(c => c.id === id)?.model_hint || '',
+    };
+    if (!payload.ip || !payload.location) return toast('IP and Location are required', true);
+    try {
+      const r = await fetch(`/api/cameras/${id}`, {method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload)});
+      if (!r.ok) throw new Error((await r.json()).detail || r.status);
+      toast(`Camera ${payload.ip} updated`);
+      await loadCameras();
+    } catch(e) { toast('Save failed: ' + e.message, true); }
+  }
+
+  function startAddRow() {
+    // Remove any existing add row
+    document.getElementById('addRow')?.remove();
     const tr = document.createElement('tr');
-    for (let i = 0; i < cols; i++) {
-      const td = document.createElement('td');
-      const input = document.createElement('input');
-      input.addEventListener('focus', e => handleFocus(e, td));
-      td.appendChild(input); tr.appendChild(td);
-    }
-    contextRow.parentNode.insertBefore(tr, contextRow);
+    tr.id = 'addRow';
+    tr.className = 'add-row';
+    tr.innerHTML = `
+      <td><input class="cell-input" style="width:60px" placeholder="Num" id="a_number"/></td>
+      <td><input class="cell-input" placeholder="Name" id="a_name"/></td>
+      <td><input class="cell-input" placeholder="IP or hostname *" id="a_ip"/></td>
+      <td><input class="cell-input" placeholder="Location *" id="a_location"/></td>
+      <td>
+        <select class="cell-select" id="a_type">
+          ${CAMERA_TYPES.map(t => `<option>${t}</option>`).join('')}
+        </select>
+      </td>
+      <td><input class="cell-input" style="width:80px" placeholder="BLACK" id="a_colour"/></td>
+      <td>
+        <select class="cell-select" id="a_active">
+          <option value="true">Active</option>
+          <option value="false">Inactive</option>
+        </select>
+      </td>
+      <td>
+        <button class="row-btn save" onclick="saveNewCamera()">Add</button>
+        <button class="row-btn" onclick="document.getElementById('addRow').remove()">✕</button>
+      </td>
+    `;
+    // Insert at top of table body
+    const body = document.getElementById('tableBody');
+    body.insertBefore(tr, body.firstChild);
+    document.getElementById('a_number').focus();
+    document.getElementById('a_ip').addEventListener('keydown', e => { if (e.key === 'Enter') saveNewCamera(); });
   }
 
-  function insertRowBelow() {
-    if (!contextRow) return;
-    undoStack.push(getData()); redoStack = [];
-    const cols = contextRow.cells.length;
-    const tr = document.createElement('tr');
-    for (let i = 0; i < cols; i++) {
-      const td = document.createElement('td');
-      const input = document.createElement('input');
-      input.addEventListener('focus', e => handleFocus(e, td));
-      td.appendChild(input); tr.appendChild(td);
-    }
-    contextRow.parentNode.insertBefore(tr, contextRow.nextSibling);
+  async function saveNewCamera() {
+    const payload = {
+      ip:          document.getElementById('a_ip').value.trim(),
+      number:      document.getElementById('a_number').value.trim(),
+      name:        document.getElementById('a_name').value.trim(),
+      location:    document.getElementById('a_location').value.trim(),
+      camera_type: document.getElementById('a_type').value,
+      colour:      document.getElementById('a_colour').value.trim(),
+      active:      document.getElementById('a_active').value === 'true',
+      model_hint:  '',
+    };
+    if (!payload.ip || !payload.location) return toast('IP and Location are required', true);
+    try {
+      const r = await fetch('/api/cameras', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload)});
+      if (!r.ok) throw new Error((await r.json()).detail || r.status);
+      toast(`Camera ${payload.ip} added`);
+      await loadCameras();
+    } catch(e) { toast('Add failed: ' + e.message, true); }
   }
 
-  function deleteSelectedRows() {
-    if (!contextRow) return;
-    undoStack.push(getData()); redoStack = [];
-    contextRow.remove();
+  async function deleteCamera(id, ip) {
+    if (!confirm(`Delete camera ${ip}?\nThis cannot be undone.`)) return;
+    try {
+      const r = await fetch(`/api/cameras/${id}`, {method:'DELETE'});
+      if (!r.ok) throw new Error((await r.json()).detail || r.status);
+      toast(`Camera ${ip} deleted`);
+      cameras = cameras.filter(c => c.id !== id);
+      renderTable();
+    } catch(e) { toast('Delete failed: ' + e.message, true); }
   }
 
-  async function saveCSV() {
-    const rows = getData().filter(r => r.some(c => c !== ''));
-    const status = document.getElementById('status');
-    status.textContent = 'Saving…'; status.style.color = 'var(--text-muted)';
-    const res = await fetch('/edit_csv', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({rows})});
-    const d = await res.json();
-    if (d.status) {
-      status.textContent = '✓ Saved'; status.style.color = 'var(--success)';
-      setTimeout(() => { status.classList.add('fade-out'); }, 2000);
-      setTimeout(() => { status.textContent = ''; status.classList.remove('fade-out'); }, 3000);
-    } else {
-      status.textContent = '✗ ' + (d.error || 'Failed'); status.style.color = 'var(--danger)';
-    }
-  }
-
-  document.getElementById('uploadInput').addEventListener('change', async e => {
+  // CSV import
+  document.getElementById('csvUpload').addEventListener('change', async e => {
     const file = e.target.files[0];
     if (!file) return;
-    const status = document.getElementById('status');
-    status.textContent = 'Uploading…'; status.style.color = 'var(--text-muted)';
     const fd = new FormData(); fd.append('file', file);
-    const r = await fetch('/upload_csv', {method:'POST', body:fd});
-    if (r.ok) { status.textContent = '✓ Uploaded. Reloading…'; status.style.color = 'var(--success)'; setTimeout(() => window.location.reload(), 900); }
-    else { status.textContent = '✗ Upload failed'; status.style.color = 'var(--danger)'; }
-  });
-
-  window.addEventListener('DOMContentLoaded', async () => {
-    document.body.classList.add('ready');
+    toast('Importing CSV…');
     try {
-      const text = await (await fetch('/get_csv')).text();
-      createTable(parseCSV(text, detectDelimiter(text)));
-    } catch { document.getElementById('status').textContent = '✗ Failed to load CSV.'; }
+      const r = await fetch('/upload_csv', {method:'POST', body: fd});
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.detail || r.status);
+      toast(`Imported ${d.cameras} cameras`);
+      await loadCameras();
+    } catch(e) { toast('Import failed: ' + e.message, true); }
+    e.target.value = '';
   });
 
-  window.addEventListener('keydown', e => {
-    if (e.ctrlKey && e.key === 'z' && undoStack.length) { redoStack.push(getData()); createTable(undoStack.pop()); }
-    if (e.ctrlKey && e.key === 'y' && redoStack.length) { undoStack.push(getData()); createTable(redoStack.pop()); }
-    if (e.ctrlKey && e.key === 's') { e.preventDefault(); saveCSV(); }
+  // Toast notifications
+  function toast(msg, isError = false) {
+    const bar = document.getElementById('toastBar');
+    const el = document.createElement('div');
+    el.className = 'toast ' + (isError ? 'toast-err' : 'toast-ok');
+    el.textContent = msg;
+    bar.appendChild(el);
+    setTimeout(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 400); }, 2800);
+  }
+
+  window.addEventListener('DOMContentLoaded', () => {
+    document.body.classList.add('ready');
+    loadCameras();
   });
 </script>
 

@@ -9,8 +9,11 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.websockets import WebSocketDisconnect
 
+from sqlmodel import select, func
 from app.config import STATIC_DIR
-from app.db import init_db
+from app.db import init_db, get_session
+from app.db_models import Camera
+from app.log import logger
 from app.services.inventory import import_csv_to_db, load_from_db
 from app.services.status import periodic_status_update
 from app.routes import auth, cameras, inventory, scenes, system
@@ -18,9 +21,19 @@ from app.routes import auth, cameras, inventory, scenes, system
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    init_db()                   # create tables if missing
-    import_csv_to_db()          # seed/update DB from CSV
-    load_from_db()              # populate runtime location_map
+    init_db()                       # create tables if missing
+
+    # Seed from CSV only on first run — once the DB has cameras it is the authority.
+    # Use `POST /upload_csv` or the editor to modify the inventory after that.
+    with get_session() as session:
+        count = session.exec(select(func.count(Camera.id))).one()  # type: ignore[arg-type]
+    if count == 0:
+        imported = import_csv_to_db()
+        logger.info(f"Fresh DB — seeded {imported} cameras from CameraSetup.csv")
+    else:
+        logger.info(f"DB already has {count} cameras — skipping CSV seed")
+
+    load_from_db()
     asyncio.create_task(periodic_status_update())
     yield
 
