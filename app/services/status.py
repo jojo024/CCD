@@ -1,34 +1,45 @@
 import asyncio
-import time
 from datetime import datetime
-import aiohttp
 
 import app.state as state
+from app.cameras import get_driver
 from app.config import CAMERA_STATUS_TTL, CAMERA_INFO_TTL, CAMERA_POLL_INTERVAL, FAILURE_THRESHOLD
 from app.log import log_event
 
 
-async def _ping_camera(session: aiohttp.ClientSession, ip: str) -> tuple[str, str, int | None]:
+async def _poll_camera(ip: str, camera_type: str) -> tuple[str, str, int | None]:
+    """
+    Ping one camera, respect the short-TTL status cache, and track failure counts.
+    Returns (ip, status_str, latency_ms).
+    """
+    import time
     now = datetime.now().timestamp()
+
     async with state.status_lock:
         cached = state.status_cache.get(ip)
         if cached and now - cached[1] < CAMERA_STATUS_TTL:
             return ip, cached[0], cached[2]
 
     try:
-        start = time.perf_counter()
-        async with session.get(f"http://{ip}", timeout=aiohttp.ClientTimeout(total=1)) as r:
-            latency = int((time.perf_counter() - start) * 1000)
-            status = "online" if r.status == 200 else "offline"
-            async with state.status_lock:
-                state.failure_counts[ip] = 0
-            return ip, status, latency
-    except Exception:
-        async with state.status_lock:
-            state.failure_counts[ip] = state.failure_counts.get(ip, 0) + 1
-            if state.failure_counts[ip] < FAILURE_THRESHOLD:
-                return ip, "offline", None
+        driver = get_driver(camera_type)
+    except ValueError:
         return ip, "offline", None
+
+    online, latency = await driver.ping(ip)
+    status = "online" if online else "offline"
+
+    async with state.status_lock:
+        if online:
+            state.failure_counts[ip] = 0
+            state.status_cache[ip] = (status, now, latency)
+        else:
+            count = state.failure_counts.get(ip, 0) + 1
+            state.failure_counts[ip] = count
+            if count < FAILURE_THRESHOLD:
+                return ip, "offline", None
+            state.status_cache[ip] = (status, now, latency)
+
+    return ip, status, latency
 
 
 async def broadcast_status(status_data: dict) -> None:
@@ -41,71 +52,37 @@ async def broadcast_status(status_data: dict) -> None:
             state.status_clients.discard(ws)
 
 
-async def fetch_camera_info(ip: str) -> tuple[str, str, str, str]:
-    model, title, version, fmt = "", "", "", ""
+async def fetch_camera_info(ip: str, camera_type: str = "panasonic") -> tuple[str, str, str, str]:
+    """
+    Returns (model, title, version, fmt). Caches results for CAMERA_INFO_TTL seconds.
+    Uses the driver for the actual HTTP calls so camera-type-specific logic is encapsulated.
+    """
     now = datetime.now().timestamp()
-
     cached = state.camera_info_cache.get(ip)
     if cached and now - cached["timestamp"] < CAMERA_INFO_TTL:
         return cached["model"], cached["title"], cached["version"], cached["format"]
 
     try:
-        async with aiohttp.ClientSession() as session:
-            try:
-                async with session.get(f"http://{ip}/live/camdata.html", timeout=aiohttp.ClientTimeout(total=1)) as r:
-                    if r.status == 200:
-                        for line in (await r.text()).splitlines():
-                            if "OID:" in line:
-                                model = line.split("OID:")[1].strip()
-                            elif "TITLE:" in line:
-                                title = line.split("TITLE:")[1].strip()
-                            elif "OSA:87:" in line:
-                                fmt = line.split("OSA:87:")[1].strip()
-            except Exception:
-                pass
-
-            try:
-                async with session.get(f"http://{ip}/cgi-bin/aw_cam?cmd=QSV&res=1", timeout=aiohttp.ClientTimeout(total=1)) as r:
-                    if r.status == 200:
-                        for line in (await r.text()).splitlines():
-                            if "OSV:" in line:
-                                version = line.split("OSV:")[1].strip()
-            except Exception:
-                pass
-
-            try:
-                async with session.get(f"http://{ip}/command/inquiry.cgi?inq=system", timeout=aiohttp.ClientTimeout(total=1)) as r:
-                    if r.status == 200:
-                        for line in (await r.text()).splitlines():
-                            if "ModelName=" in line:
-                                model = line.split("ModelName=")[1].strip()
-                            elif "SoftVersion=" in line:
-                                version = line.split("SoftVersion=")[1].strip()
-            except Exception:
-                pass
-
-            try:
-                async with session.get(f"http://{ip}/command/inquiry.cgi?inq=network", timeout=aiohttp.ClientTimeout(total=1)) as r:
-                    if r.status == 200:
-                        for line in (await r.text()).splitlines():
-                            if "CameraName=" in line:
-                                title = line.split("CameraName=")[1].strip()
-            except Exception:
-                pass
-
+        driver = get_driver(camera_type)
+        info = await driver.get_info(ip)
     except Exception as e:
         log_event("CameraInfoError", f"{ip} - {e}")
+        info_model, info_title, info_version, info_fmt = "", "", "", ""
+    else:
+        info_model, info_title, info_version, info_fmt = info.model, info.title, info.version, info.fmt
 
     state.camera_info_cache[ip] = {
-        "model": model, "title": title, "version": version,
-        "format": fmt, "timestamp": now,
+        "model": info_model, "title": info_title,
+        "version": info_version, "format": info_fmt,
+        "timestamp": now,
     }
-    return model, title, version, fmt
+    return info_model, info_title, info_version, info_fmt
 
 
 async def update_models() -> dict:
+    """Refresh cached model/version/format for every camera in location_map."""
     tasks = [
-        fetch_camera_info(cam["url"])
+        fetch_camera_info(cam["url"], cam.get("camera_type", "panasonic"))
         for cams in state.location_map.values()
         for cam in cams
     ]
@@ -119,18 +96,16 @@ async def update_models() -> dict:
 
 
 async def async_camera_status() -> dict:
-    async with aiohttp.ClientSession() as session:
-        tasks = [
-            _ping_camera(session, cam["url"])
-            for cams in state.location_map.values()
-            for cam in cams
-        ]
-        results = await asyncio.gather(*tasks)
+    """Poll all cameras, update caches, broadcast changes over WebSocket."""
+    tasks = [
+        _poll_camera(cam["url"], cam.get("camera_type", "panasonic"))
+        for cams in state.location_map.values()
+        for cam in cams
+    ]
+    results = await asyncio.gather(*tasks)
 
-    ip_status: dict = {}
     for ip, status, latency in results:
         state.camera_status_cache[ip] = {"status": status, "latency": latency}
-        ip_status[ip] = state.camera_status_cache[ip]
 
     status_data: dict = {}
     for loc, cams in state.location_map.items():
@@ -140,8 +115,8 @@ async def async_camera_status() -> dict:
                 "ip": ip,
                 "number": cam["number"],
                 "location": loc,
-                "status": ip_status.get(ip, {}).get("status", "offline"),
-                "latency": ip_status.get(ip, {}).get("latency"),
+                "status": state.camera_status_cache.get(ip, {}).get("status", "offline"),
+                "latency": state.camera_status_cache.get(ip, {}).get("latency"),
                 "format": cam.get("format", ""),
                 "model": cam.get("model", ""),
             }

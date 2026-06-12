@@ -6,3 +6,5 @@ Pillow>=10.3.0
 requests>=2.31.0
 pydantic>=2.7.0
 python-multipart>=0.0.9
+sqlmodel>=0.0.19
+itsdangerous>=2.1.2

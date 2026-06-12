@@ -1,36 +1,41 @@
-from controllers import panasonic_controller
-from cameras import panasonic as panasonic_camera
 import logging
+from controllers import panasonic_controller
+from app.cameras import get_driver
+
 logger = logging.getLogger("uvicorn")
 
-controller_map = {
-    "panasonic": panasonic_controller
-    # "sony": sony_controller, ...
+_controller_map = {
+    "panasonic": panasonic_controller,
+    # "sony": sony_controller,
+    # "blackmagic": blackmagic_controller,
 }
 
-camera_map = {
-    "panasonic": panasonic_camera
-    # "sony": sony_camera, ...
-}
 
-async def route_command(payload: dict):
+async def route_command(payload: dict) -> dict:
     ctrl_name = payload["controller"]
-    cam_name  = payload["camera"]
+    cam_type  = payload["camera"]
     ip        = payload["ip"]
     ctrl_cmd  = payload["command"]
 
-    logger.info(f"Routing command to {ip} using {ctrl_name}/{cam_name}: {ctrl_cmd}")
+    logger.info(f"Routing command to {ip} via {ctrl_name}/{cam_type}: {ctrl_cmd}")
 
-    if ctrl_name not in controller_map or cam_name not in camera_map:
-        logger.error(f"Unsupported controller or camera: {ctrl_name}/{cam_name}")
-        return {"error": "Unsupported controller or camera"}
+    translator = _controller_map.get(ctrl_name)
+    if translator is None:
+        logger.error(f"Unknown controller: {ctrl_name}")
+        return {"error": f"Unsupported controller: {ctrl_name}"}
 
     try:
-        cam_str = controller_map[ctrl_name].translate(ctrl_cmd)
-        logger.debug(f"Translated command: {cam_str}")
-        result = await camera_map[cam_name].send_command(ip, cam_str)
-        logger.info(f"Command sent to {ip} - Result: {result}")
+        driver = get_driver(cam_type)
+    except ValueError as e:
+        logger.error(str(e))
+        return {"error": str(e)}
+
+    try:
+        cmd_str = translator.translate(ctrl_cmd)
+        logger.debug(f"Translated: {cmd_str}")
+        result = await driver.send_command(ip, cmd_str)
+        logger.info(f"Result for {ip}: {result}")
         return result
     except Exception as e:
-        logger.exception(f"Error routing command to {ip}: {e}")
+        logger.exception(f"Error routing to {ip}: {e}")
         return {"error": str(e)}

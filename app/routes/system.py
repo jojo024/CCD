@@ -1,13 +1,13 @@
 import asyncio
 import os
-from datetime import datetime
 
 import requests
 from requests.auth import HTTPDigestAuth
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 
 import app.state as state
+from app.cameras import get_driver
 from app.config import LOG_FILE, STATIC_DIR, format_hex_map, freq_domain_map
 from app.log import log_event, log_error
 from app.services.status import update_models, async_camera_status
@@ -30,16 +30,6 @@ async def sync_time(data: dict):
 
     await async_camera_status()
 
-    now = datetime.now().astimezone()
-    offset_minutes = int(now.utcoffset().total_seconds() // 60)
-    timezone_code = (offset_minutes // 30) + 24
-
-    base_payload = {
-        "date_hour": now.hour, "date_min": now.minute, "date_sec": now.second,
-        "date_year": now.year, "date_month": now.month, "date_day": now.day,
-        "timezone": timezone_code,
-    }
-
     failures, synced = [], []
 
     for cams in state.location_map.values():
@@ -48,37 +38,19 @@ async def sync_time(data: dict):
             if state.camera_status_cache.get(ip, {}).get("status") != "online":
                 continue
 
-            model = cam.get("model", "generic").lower()
-
-            if "AW-UE150" in model or "AW-UE70" in model:
-                url = f"http://{ip}/cgi-bin/date_time"
-                payload = base_payload
-            elif "AW-HE130" in model or "AW-HR140" in model:
-                url = f"http://{ip}/cgi-bin/set_basic"
-                payload = {
-                    "set_hour": now.hour, "set_minute": now.minute, "set_second": now.second,
-                    "set_year": now.year, "set_month": now.month, "set_day": now.day,
-                    "timezone": timezone_code, "set_time": 1,
-                }
-            elif "FR7" in model:
-                weekday = (now.weekday() + 1) % 7 + 1
-                time_str = now.strftime(f"%y%m%d%H%M%S{weekday}")
-                url = f"http://{ip}/command/datetime.cgi"
-                payload = {"Time": time_str, "TimeZone": timezone_code}
-            else:
-                url = f"http://{ip}/cgi-bin/date_time"
-                payload = base_payload
-
+            camera_type = cam.get("camera_type", "panasonic")
             try:
-                r = requests.post(url, data=payload, auth=HTTPDigestAuth(username, password), timeout=3)
-                if r.status_code != 200:
-                    log_error("TIME_SYNC_FAIL", f"{ip} status {r.status_code}")
-                    failures.append(ip)
-                else:
-                    log_event("TIME_SYNC", f"{ip} synced to {now.isoformat()} TZ={timezone_code}")
-                    synced.append(ip)
+                driver = get_driver(camera_type)
+                ok = await driver.sync_time(ip, username, password)
             except Exception as e:
-                log_error("TIME_SYNC_ERROR", f"{ip} error {e}")
+                ok = False
+                log_error("TIME_SYNC_ERROR", f"{ip} - {e}")
+
+            if ok:
+                log_event("TIME_SYNC", f"{ip} ({camera_type}) time synced")
+                synced.append(ip)
+            else:
+                log_error("TIME_SYNC_FAIL", f"{ip} ({camera_type}) failed")
                 failures.append(ip)
 
     result: dict = {"status": "success" if not failures else "partial", "synced": synced}

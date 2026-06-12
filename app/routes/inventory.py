@@ -1,9 +1,9 @@
 import os
 from fastapi import APIRouter, HTTPException, UploadFile, File
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 
 from app.config import CSV_FILE, STATIC_DIR
-from app.services.inventory import load_csv, save_csv
+from app.services.inventory import load_csv, save_csv_rows, export_db_to_csv
 from app.services.status import update_models
 
 router = APIRouter()
@@ -26,13 +26,13 @@ async def upload_csv(file: UploadFile = File(...)):
 
 @router.get("/get_csv")
 async def get_csv():
-    return FileResponse(
-        CSV_FILE,
+    csv_content = export_db_to_csv()
+    return Response(
+        content=csv_content,
         media_type="text/csv",
         headers={
-            "Cache-Control": "no-store, no-cache, must-revalidate",
-            "Pragma": "no-cache",
-            "Expires": "0",
+            "Content-Disposition": "attachment; filename=CameraSetup.csv",
+            "Cache-Control": "no-store",
         },
     )
 
@@ -48,10 +48,8 @@ async def save_edited_csv(data: dict):
         rows = data.get("rows", [])
         if not rows or not all(isinstance(row, list) for row in rows):
             raise ValueError("Invalid data format")
-        await save_csv(rows)
-        load_csv()
+        await save_csv_rows(rows)
         await update_models()
         return {"status": "saved"}
     except Exception as e:
-        from fastapi.responses import JSONResponse
         return JSONResponse(content={"error": str(e)}, status_code=500)

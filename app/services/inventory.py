@@ -1,47 +1,163 @@
-import csv
-import os
-import time
-import asyncio
-import aiofiles
-from io import StringIO
+"""
+Camera inventory — SQLite-backed, CSV-compatible.
 
+Flow:
+  startup         → init_db() creates tables if missing
+                  → if DB is empty, import_csv_to_db() seeds from CSV
+                  → load_from_db() populates location_map runtime cache
+
+  CSV upload      → save raw CSV file, then import_csv_to_db(), then load_from_db()
+  CSV edit (UI)   → write rows to DB directly, then load_from_db()
+  CSV download    → export_db_to_csv() dumps DB rows back to CSV format
+"""
+
+import csv
+import asyncio
+import time
+from io import StringIO
+from pathlib import Path
+
+import aiofiles
 import requests
 from requests.auth import HTTPDigestAuth
+from sqlmodel import Session, select
 
 from app.config import CSV_FILE, BASE_DIR
+from app.db import engine, get_session
+from app.db_models import Camera, CAM_TYPE_TO_DRIVER
 import app.state as state
 from app.log import logger
 
 
-def load_csv() -> None:
-    state.location_map = {}
+# ----------------------------------------------------------------- CSV helpers
+
+def _parse_csv_row(row: dict) -> Camera | None:
+    """Convert a raw CSV row dict into a Camera DB model. Returns None if invalid."""
+    ip = row.get("URL", "").strip()
+    number = row.get("CAM NUMBER", "").strip()
+    location = row.get("LOCATION", "").strip()
+    if not (ip and number and location):
+        return None
+
+    model_hint = row.get("Cam Type", "").strip()
+    camera_type = CAM_TYPE_TO_DRIVER.get(model_hint, "panasonic")
+
+    return Camera(
+        ip=ip,
+        number=number,
+        name=row.get("NAME", number).strip(),
+        location=location,
+        camera_type=camera_type,
+        model_hint=model_hint,
+        colour=row.get("Colour", "").strip(),
+        active=row.get("Status", "").strip().lower() != "inactive",
+    )
+
+
+def import_csv_to_db() -> int:
+    """
+    Read CameraSetup.csv and upsert all rows into the DB.
+    Returns the number of cameras imported.
+    """
+    imported = 0
     try:
-        with open(CSV_FILE, newline="") as csvfile:
-            reader = csv.DictReader(csvfile)
-            for row in reader:
-                loc = row.get("LOCATION", "").strip()
-                number = row.get("CAM NUMBER", "").strip()
-                name = row.get("NAME", row.get("CAM NUMBER", "")).strip()
-                ip = row.get("URL", "").strip()
-                if loc and number and ip:
-                    state.location_map.setdefault(loc, []).append({
-                        "number": number,
-                        "name": name,
-                        "url": ip,
-                    })
-        logger.info(f"CSV loaded: {CSV_FILE}")
+        with open(CSV_FILE, newline="", encoding="utf-8-sig") as f:
+            reader = csv.DictReader(f)
+            with get_session() as session:
+                for row in reader:
+                    cam = _parse_csv_row(row)
+                    if cam is None:
+                        continue
+                    existing = session.exec(select(Camera).where(Camera.ip == cam.ip)).first()
+                    if existing:
+                        # Update mutable fields; preserve cached model/title/version/fmt
+                        existing.number = cam.number
+                        existing.name = cam.name
+                        existing.location = cam.location
+                        existing.camera_type = cam.camera_type
+                        existing.model_hint = cam.model_hint
+                        existing.colour = cam.colour
+                        existing.active = cam.active
+                        session.add(existing)
+                    else:
+                        session.add(cam)
+                    imported += 1
+                session.commit()
+        logger.info(f"CSV import: {imported} cameras upserted into DB")
     except Exception as e:
-        logger.exception(f"Failed to load CSV: {e}")
+        logger.exception(f"CSV import failed: {e}")
+    return imported
 
 
-async def save_csv(rows: list) -> None:
-    buffer = StringIO()
-    writer = csv.writer(buffer)
-    for row in rows:
-        writer.writerow(row)
+def export_db_to_csv() -> str:
+    """
+    Dump DB cameras to CSV string in the original CameraSetup.csv column format.
+    """
+    buf = StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["CAM NUMBER", "IP", "Cam Type", "LOCATION", "Status", "Colour", "URL", "CAM SERVER config", "NAME"])
+    with get_session() as session:
+        cameras = session.exec(select(Camera).order_by(Camera.location, Camera.number)).all()
+        for cam in cameras:
+            writer.writerow([
+                cam.number, cam.ip, cam.model_hint, cam.location,
+                "" if cam.active else "inactive",
+                cam.colour, cam.ip, cam.ip, cam.name,
+            ])
+    return buf.getvalue()
+
+
+def load_from_db() -> None:
+    """
+    Rebuild location_map from the DB.
+    Each entry includes camera_type so services can look up the correct driver.
+    """
+    new_map: dict = {}
+    try:
+        with get_session() as session:
+            cameras = session.exec(
+                select(Camera).where(Camera.active == True).order_by(Camera.location, Camera.number)
+            ).all()
+            for cam in cameras:
+                new_map.setdefault(cam.location, []).append({
+                    "number": cam.number,
+                    "name": cam.name,
+                    "url": cam.ip,
+                    "camera_type": cam.camera_type,
+                    "colour": cam.colour,
+                    # Preserved cached fields (empty until status service fills them)
+                    "model": cam.model,
+                    "title": cam.title,
+                    "version": cam.version,
+                    "format": cam.fmt,
+                })
+        state.location_map = new_map
+        total = sum(len(v) for v in new_map.values())
+        logger.info(f"location_map loaded: {total} cameras across {len(new_map)} locations")
+    except Exception as e:
+        logger.exception(f"load_from_db failed: {e}")
+
+
+def load_csv() -> None:
+    """
+    Legacy entry point: import CSV then load into location_map.
+    Preserved for backward compat with upload_csv route.
+    """
+    import_csv_to_db()
+    load_from_db()
+
+
+async def save_csv_rows(rows: list) -> None:
+    """Write a list-of-lists (from the CSV editor UI) back to the CSV file, then re-import."""
+    buf = StringIO()
+    csv.writer(buf).writerows(rows)
     async with aiofiles.open(CSV_FILE, mode="w", encoding="utf-8") as f:
-        await f.write(buffer.getvalue())
+        await f.write(buf.getvalue())
+    import_csv_to_db()
+    load_from_db()
 
+
+# ----------------------------------------------------------- scene file helpers
 
 def _fetch_with_retries(url: str, username: str, password: str, retries: int = 3, delay: int = 1):
     headers = {"Referer": f"http://{url.split('/')[2]}/admin/index.html"}
@@ -49,8 +165,7 @@ def _fetch_with_retries(url: str, username: str, password: str, retries: int = 3
     session = requests.Session()
     for attempt in range(1, retries + 1):
         try:
-            req = requests.Request("GET", url, headers=headers, auth=auth)
-            prepared = session.prepare_request(req)
+            prepared = session.prepare_request(requests.Request("GET", url, headers=headers, auth=auth))
             response = session.send(prepared, timeout=10)
             if response.status_code == 200:
                 return response
@@ -61,10 +176,9 @@ def _fetch_with_retries(url: str, username: str, password: str, retries: int = 3
 
 
 def download_all_scenes(ip: str, username: str, password: str) -> None:
-    scene_dir = os.path.join(BASE_DIR, "scenefiles")
-    os.makedirs(scene_dir, exist_ok=True)
+    scene_dir = Path(BASE_DIR) / "scenefiles"
+    scene_dir.mkdir(exist_ok=True)
     model = "UnknownModel"
-
     for scene_num in range(1, 5):
         url = f"http://{ip}/cgi-bin/datadown?type={scene_num}"
         try:
@@ -75,23 +189,19 @@ def download_all_scenes(ip: str, username: str, password: str) -> None:
                 first_line = lines[0].strip()
                 model = first_line.split()[0] if first_line else "UnknownModel"
             filename = f"{model}_CSettingScene{scene_num}.cs{scene_num}"
-            filepath = os.path.join(scene_dir, filename)
-            with open(filepath, "w") as f:
-                f.write("\n".join(lines))
+            (scene_dir / filename).write_text("\n".join(lines))
             logger.info(f"Scene saved: {filename}")
         except Exception as e:
             logger.error(f"Scene {scene_num} download failed for {ip}: {e}")
 
 
 def upload_scene_to_camera(ip: str, username: str, password: str, scene_path: str):
-    if not os.path.exists(scene_path):
+    if not Path(scene_path).exists():
         raise FileNotFoundError(scene_path)
-    url = f"http://{ip}/cgi-bin/dataup"
-    filename = os.path.basename(scene_path)
     with open(scene_path, "rb") as f:
         r = requests.post(
-            url,
-            files={"backupdata": (filename, f, "application/octet-stream")},
+            f"http://{ip}/cgi-bin/dataup",
+            files={"backupdata": (Path(scene_path).name, f, "application/octet-stream")},
             auth=HTTPDigestAuth(username, password),
             timeout=15,
         )

@@ -10,14 +10,17 @@ from starlette.middleware.sessions import SessionMiddleware
 from starlette.websockets import WebSocketDisconnect
 
 from app.config import STATIC_DIR
-from app.services.inventory import load_csv
+from app.db import init_db
+from app.services.inventory import import_csv_to_db, load_from_db
 from app.services.status import periodic_status_update
 from app.routes import auth, cameras, inventory, scenes, system
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    load_csv()
+    init_db()                   # create tables if missing
+    import_csv_to_db()          # seed/update DB from CSV
+    load_from_db()              # populate runtime location_map
     asyncio.create_task(periodic_status_update())
     yield
 

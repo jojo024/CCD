@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-**Camera Control Dashboard (CCD)** — a Python FastAPI web application for monitoring and controlling Panasonic PTZ cameras across distributed locations. Supports 150+ cameras via HTTP commands, with real-time status updates over WebSocket and a browser-based dashboard.
+**Camera Control Dashboard (CCD)** — a Python FastAPI web application for monitoring and controlling Panasonic PTZ cameras across distributed locations. Supports 150+ cameras via HTTP commands, with real-time status updates over WebSocket and a browser-based dashboard. Future iterations will add Sony FR7 and Blackmagic Design camera support.
 
 ## Commands
 
@@ -24,44 +24,42 @@ There is no test suite. Validation is done manually against live or simulated ca
 
 ## Architecture
 
-### Core Application (`main.py`)
-Single-file FastAPI app containing all REST and WebSocket endpoints, session authentication (hardcoded `admin:12345`), background tasks, and camera status polling. The lifespan handler loads `CameraSetup.csv` on startup and starts a 10-second polling loop that pings all cameras and broadcasts status over WebSocket.
+Full details in [docs/architecture.md](docs/architecture.md). Summary:
+
+### Entry Point (`main.py`)
+48-line entry point. Creates the FastAPI app, registers routers, runs `init_db()` + `import_csv_to_db()` + `load_from_db()` in the lifespan, then starts the 10-second camera polling loop.
 
 ### Command Flow
-`POST /camera/control` → `router.py` → `cameras/panasonic.py` (HTTP sender) with command strings built by `controllers/panasonic_controller.py`. The router is pluggable by camera/controller type, but only Panasonic is currently implemented.
+`POST /camera/control` → `router.py` → `controllers/panasonic_controller.py` (translate command dict → protocol string) → `app/cameras/panasonic.py` (send HTTP to camera).
+
+### Camera Drivers (`app/cameras/`)
+Abstract base in `app/cameras/base.py` (CameraDriver). Each camera brand implements: `ping`, `send_command`, `get_info`, `get_snapshot`, `sync_time`. Driver registry in `app/cameras/__init__.py` — `get_driver("panasonic")` returns the singleton. See [docs/adding-camera-types.md](docs/adding-camera-types.md) to add Sony/BMD.
 
 ### Camera Inventory
-`CameraSetup.csv` is the source of truth for all cameras. It is loaded into memory at startup and reloaded after CSV edits via the `/edit_csv` or `/upload_csv` endpoints. Key columns: `IP`, `CAM TYPE`, `LOCATION`, `NAME`.
+`CameraSetup.csv` → SQLite (`ccd.db`, `Camera` table via SQLModel). On startup the CSV is upserted into the DB, then `load_from_db()` rebuilds `state.location_map`. All runtime reads use `location_map`. Key columns: `URL` (ip/hostname), `CAM NUMBER`, `LOCATION`, `NAME`, `Cam Type`.
+
+### Module Layout
+```
+app/config.py        paths, constants, format/freq maps
+app/state.py         all shared in-memory state and locks
+app/models.py        Pydantic request models
+app/log.py           logger, log_event/log_error, broadcast_log
+app/db.py            SQLite engine + session helper
+app/db_models.py     Camera SQLModel table + CAM_TYPE_TO_DRIVER map
+app/cameras/         abstract driver + per-brand implementations
+app/services/        status polling, snapshot, inventory (CSV↔DB)
+app/routes/          one file per concern (cameras, scenes, inventory, system, auth)
+```
 
 ### Real-time Updates
-Two WebSocket endpoints serve the frontend:
-- `/ws/status` — broadcasts camera health, latency, and model info every 10 seconds
-- `/ws/logs` — streams log entries in real time via a custom `WebSocketHandler` injected into the Python logger
+- `/ws/status` — broadcasts camera health, latency, model every 10 s
+- `/ws/logs` — streams log lines; `log_event()` / `log_error()` auto-broadcast
 
-### LRC Integration (`routers/LRC.py`, `routers/lrc_runner.py`)
-A TCP socket listener for Panasonic LRC (Live Routing Control) protocol. Maps LRC destination/source IDs to camera IPs via the CSV. Runs as an async background task alongside the FastAPI app.
+### Known Issues
+See [docs/known-issues.md](docs/known-issues.md). Most critical: several routes still use blocking `requests` calls inside async handlers — wrapping in `asyncio.to_thread()` is tracked there.
 
-### Frontend (`static/`)
-Plain HTML + Tailwind CSS. No build step. WebSocket state managed in `ws.js`. Three main views: `index.html` (dashboard), `settings.html` (scene/format config), `edit.html` (CSV editor). Dark mode toggled via `theme.js` with `localStorage` persistence.
+## Camera Protocol (Panasonic)
 
-### Docker Notes
-Uses `network_mode: host` in `docker-compose.yml` so the container can reach cameras on the LAN. Persistent volumes are mounted for `logs/`, `snapshots/`, and `scenefiles/`.
-
-## Key Caches and Timing
-
-| Cache | TTL |
-|---|---|
-| Camera online/offline status | 10 seconds |
-| Camera model/version info | 1 hour |
-
-Failure tolerance: a camera is marked offline after 2 consecutive ping failures.
-
-## Camera Protocol
-
-Panasonic PTZ cameras accept HTTP GET commands at two endpoints:
+- `http://{ip}/cgi-bin/aw_ptz?cmd=...` — PTZ commands (strings starting with `#`)
 - `http://{ip}/cgi-bin/aw_cam?cmd=...` — general commands
-- `http://{ip}/cgi-bin/aw_ptz?cmd=...` — PTZ-specific commands
-
-Command strings are constructed in `controllers/panasonic_controller.py` and dispatched by `cameras/panasonic.py`.
-
-This program will be optimized in the future for other camera types liek Sony, Blackmagic so everything needs to be future proof and optimized
+- All protocol logic lives in `app/cameras/panasonic.py` and `controllers/panasonic_controller.py`
