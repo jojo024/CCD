@@ -1,175 +1,158 @@
 # Adding a New Camera Type
 
-This guide covers adding support for a new camera brand (Sony FR7, Blackmagic Studio Camera Micro, etc.).
+Three camera types are already implemented: `panasonic`, `sony`, and `blackmagic`.
+This guide explains how to add a fourth (or more) and documents what was done for each existing type.
 
 ---
 
-## 1. Create the driver class
+## Existing implementations
 
-Create `app/cameras/<brand>.py` and implement all five methods from `CameraDriver`:
+| Type key | Driver file | Controller | Notes |
+|---|---|---|---|
+| `panasonic` | `app/cameras/panasonic.py` | `controllers/panasonic_controller.py` | Full support: ping, control, info, snapshot, time sync |
+| `sony` | `app/cameras/sony.py` | `controllers/sony_controller.py` | No snapshot (FR7 has no MJPEG endpoint) |
+| `blackmagic` | `app/cameras/blackmagic.py` | `controllers/blackmagic_controller.py` | No snapshot, no time sync (v1 REST API limitation) |
+
+---
+
+## Steps to add a new type
+
+### 1. Create the driver
+
+Create `app/cameras/<brand>.py` subclassing `CameraDriver`:
 
 ```python
-# app/cameras/sony.py
 from app.cameras.base import CameraDriver, CameraInfo
 from app.log import logger
-import asyncio, aiohttp
+import aiohttp, asyncio, time
 
-class SonyDriver(CameraDriver):
+class MyBrandDriver(CameraDriver):
 
     async def ping(self, ip: str) -> tuple[bool, int | None]:
-        import time
         try:
             start = time.perf_counter()
             async with aiohttp.ClientSession() as s:
-                async with s.get(f"http://{ip}/command/inquiry.cgi?inq=system",
+                async with s.get(f"http://{ip}/status",
                                  timeout=aiohttp.ClientTimeout(total=1)) as r:
                     return r.status == 200, int((time.perf_counter() - start) * 1000)
         except Exception:
             return False, None
 
     async def send_command(self, ip: str, command: str) -> dict:
-        # command is a JSON-serialisable string produced by SonyController.translate()
+        # Parse the command string produced by your controller's translate()
         ...
 
     async def get_info(self, ip: str) -> CameraInfo:
-        model, title, version = "", "", ""
-        try:
-            async with aiohttp.ClientSession() as s:
-                async with s.get(f"http://{ip}/command/inquiry.cgi?inq=system",
-                                 timeout=aiohttp.ClientTimeout(total=1)) as r:
-                    if r.status == 200:
-                        for line in (await r.text()).splitlines():
-                            if "ModelName=" in line:   model   = line.split("=")[1].strip()
-                            if "SoftVersion=" in line: version = line.split("=")[1].strip()
-                async with s.get(f"http://{ip}/command/inquiry.cgi?inq=network",
-                                 timeout=aiohttp.ClientTimeout(total=1)) as r:
-                    if r.status == 200:
-                        for line in (await r.text()).splitlines():
-                            if "CameraName=" in line:  title = line.split("=")[1].strip()
-        except Exception as e:
-            logger.warning(f"SonyDriver.get_info({ip}): {e}")
-        return CameraInfo(model=model, title=title, version=version)
+        # Query model, title, version, video format from the camera
+        ...
+        return CameraInfo(model=model, title=title, version=version, fmt=fmt)
 
     async def get_snapshot(self, ip: str) -> bytes | None:
-        # Sony FR7 does not have an MJPEG endpoint — implement if hardware capture is available
-        return None
+        # Return JPEG bytes, or None if the camera has no snapshot endpoint
+        ...
 
     async def sync_time(self, ip: str, username: str, password: str) -> bool:
-        from datetime import datetime
-        from requests.auth import HTTPDigestAuth
-        import requests
-        now = datetime.now().astimezone()
-        offset_minutes = int(now.utcoffset().total_seconds() // 60)
-        tz_code = (offset_minutes // 30) + 24
-        weekday = (now.weekday() + 1) % 7 + 1
-        time_str = now.strftime(f"%y%m%d%H%M%S{weekday}")
-        try:
-            r = await asyncio.to_thread(
-                requests.post,
-                f"http://{ip}/command/datetime.cgi",
-                data={"Time": time_str, "TimeZone": tz_code},
-                auth=HTTPDigestAuth(username, password),
-                timeout=3,
-            )
-            return r.status_code == 200
-        except Exception as e:
-            logger.warning(f"SonyDriver.sync_time({ip}): {e}")
-            return False
+        # Set camera clock; return True on success, False on failure/unsupported
+        ...
 ```
 
-**Rules for all drivers:**
-- Drivers are **stateless** — no instance variables, no imports from `app/state.py`
-- All five methods must **never raise** — catch exceptions and return safe defaults
-- Use `asyncio.to_thread()` for any blocking calls (`requests.post`, etc.)
-- Log via `from app.log import logger` only — do not call `log_event()` (that is a service-layer concern)
+**Rules for every driver:**
+- **Stateless** — no instance variables, no imports from `app/state.py`
+- **Never raise** — all five methods must catch exceptions and return safe defaults
+- **Blocking calls** — wrap `requests.*` with `asyncio.to_thread()`:
+  `r = await asyncio.to_thread(requests.post, url, data=payload, timeout=3)`
+- **Logging** — use `from app.log import logger` (not `log_event()`, which is a service concern)
 
----
+### 2. Register the driver
 
-## 2. Register the driver
-
-In `app/cameras/__init__.py`, import and add to `_registry`:
-
+`app/cameras/__init__.py`:
 ```python
-from app.cameras.sony import SonyDriver
+from app.cameras.mybrand import MyBrandDriver
 
 _registry: dict[str, CameraDriver] = {
     "panasonic": PanasonicDriver(),
-    "sony": SonyDriver(),         # add this line
+    "sony":      SonyDriver(),
+    "blackmagic": BlackmagicDriver(),
+    "mybrand":   MyBrandDriver(),   # add this
 }
 ```
 
----
+### 3. Map CSV camera types
 
-## 3. Map CSV camera types
-
-In `app/db_models.py`, add the raw `Cam Type` CSV value(s) to `CAM_TYPE_TO_DRIVER`:
-
+`app/db_models.py`:
 ```python
 CAM_TYPE_TO_DRIVER: dict[str, str] = {
     "150": "panasonic",
-    "FR7": "sony",        # add this
+    "FR7": "sony",
+    "MICRO": "blackmagic",
+    "XYZ": "mybrand",       # add your Cam Type CSV value
 }
 ```
 
-In `CameraSetup.csv`, set the `Cam Type` column to `FR7` for Sony cameras.
+In `CameraSetup.csv`, set `Cam Type` to `XYZ` for any camera of this brand.
 
----
+### 4. Create a command translator
 
-## 4. Add a command translator (if needed)
-
-If the camera uses a different command language, create `controllers/<brand>_controller.py`:
-
+`controllers/mybrand_controller.py`:
 ```python
-# controllers/sony_controller.py
-class SonyController:
+class MyBrandController:
     def translate(self, command: dict) -> str:
-        if command["type"] == "move" and command["action"] == "pan":
-            return f"/ptzf/absolute?pan={command['value']}"
-        raise ValueError(f"Unsupported command: {command}")
+        t, action, value = command["type"], command.get("action"), command.get("value")
+        if t == "move" and action == "zoom":
+            return f"some-protocol-string-for-zoom-{value}"
+        raise ValueError(f"MyBrandController: unsupported command {command}")
 ```
 
-Register it in `router.py`:
-
+Register in `router.py`:
 ```python
-from controllers.sony_controller import SonyController
-
+from controllers.mybrand_controller import MyBrandController
 _controller_map = {
-    "panasonic": panasonic_controller,
-    "sony": SonyController(),
+    ...,
+    "mybrand": MyBrandController(),
 }
 ```
 
+### 5. Verify
+
+1. Add a camera to `CameraSetup.csv` with your new `Cam Type` value
+2. Restart the app — `GET /locations` should include `"camera_type": "mybrand"`
+3. `GET /camera_status` — camera appears with online/offline status
+4. `POST /camera/control` — send a command, check the response
+5. `POST /sync_time` — check camera clock (if supported)
+6. `GET /snapshot/{ip}` — returns 503 if driver returns None (expected for Sony/BMD)
+
 ---
 
-## 5. Protocol reference
+## Protocol reference
+
+### Panasonic PTZ (AW-UE150, AW-UE70, AW-HE130, AW-HR140)
+- **Control:** `GET http://{ip}/cgi-bin/aw_cam?cmd=<cmd>&res=1` (general) or `aw_ptz` (PTZ, cmd starts with `#`)
+- **Info:** `GET /live/camdata.html` (legacy), `GET /command/inquiry.cgi?inq=system|network` (modern), `GET /cgi-bin/aw_cam?cmd=QSV`
+- **Snapshot:** `GET /cgi-bin/mjpeg?resolution=192x1080&quality=1` — extract first JPEG frame from stream
+- **Time sync (UE150/UE70):** `POST /cgi-bin/date_time` — `date_hour`, `date_min`, `date_sec`, `date_year`, `date_month`, `date_day`, `timezone`
+- **Time sync (HE130/HR140):** `POST /cgi-bin/set_basic` — `set_hour`, `set_minute`, `set_second`, `set_year`, `set_month`, `set_day`, `timezone`, `set_time=1`
+- **Auth:** HTTP Digest
+- Timezone code: `(utc_offset_minutes // 30) + 24`
 
 ### Sony FR7
-- Vendor docs: check Sony developer portal (no PDF in `documentation/` yet)
-- Inquiry base: `GET http://{ip}/command/inquiry.cgi?inq=<system|network|...>`
-- Time sync: `POST /command/datetime.cgi` — `{"Time": "YYMMDDHHmmSSd", "TimeZone": n}`
-  - `d` = weekday (1=Sun, 7=Sat): `(now.weekday() + 1) % 7 + 1`
-  - `n` = `(utc_offset_minutes // 30) + 24`
-- Auth: HTTP Digest
+- **Info:** `GET /command/inquiry.cgi?inq=system` → `ModelName=`, `SoftVersion=`; `?inq=network` → `CameraName=`
+- **Time sync:** `POST /command/datetime.cgi` — `{"Time": "YYMMDDHHmmSSd", "TimeZone": n}`
+  - `d` = day-of-week (1=Sun … 7=Sat): `(now.weekday() + 1) % 7 + 1`
+  - `n` = timezone code (same formula as Panasonic)
+- **Snapshot:** Not available
+- **Auth:** HTTP Digest
+- Vendor docs: Sony developer portal (no PDF in `documentation/` yet)
 
 ### Blackmagic Studio Camera Micro
-- Vendor docs: `documentation/RESTAPIforBlackmagicCameras.pdf`
-- Base URL: `http://{ip}/control/api/v1/`
-- Auth: Bearer token (set on camera web UI)
-- Key endpoints:
-  - `GET /system` — codec format, transport mode
-  - `PUT /lens/zoom` — `{"normalised": 0.0–1.0}`
-  - `PUT /video/autoExposure` — exposure mode
-  - `GET /timecode` — current timecode
-- No MJPEG stream — `get_snapshot()` should return `None`
-- Time sync: check if `/system/clock` endpoint exists (not documented in v1 API)
-
----
-
-## 6. Verify the new driver
-
-1. Set `Cam Type` in `CameraSetup.csv` for at least one camera
-2. Restart the app — check `/locations` response includes `"camera_type": "sony"` for that camera
-3. Check `/camera_status` — camera should appear online if reachable
-4. POST to `/camera/control` with a valid command for the new type
-5. POST to `/sync_time` — check camera clock updated
-6. Check `/snapshot/{ip}` — returns 503 if driver returns None (expected for BMD)
+- **Base URL:** `http://{ip}/control/api/v1/`
+- **Auth:** Bearer token — set `BMD_API_TOKEN` env var (configured on camera web UI)
+- **Info:** `GET /system` → codec format; `GET /video` → frame rate
+- **Control (zoom):** `PUT /lens/zoom {"normalised": 0.0–1.0}`
+- **Control (focus):** `PUT /lens/focus {"normalised": 0.0–1.0}`
+- **Control (iris):** `PUT /lens/iris {"normalised": 0.0–1.0}`
+- **Control (gain):** `PUT /video/gain {"gain": dB_value}`
+- **Control (shutter):** `PUT /video/shutterAngle {"shutterAngle": degrees}`
+- **Control (record):** `PUT /transports/0/record {"enable": true|false}`
+- **Snapshot:** Not available
+- **Time sync:** Not available in REST v1
+- Full reference: `documentation/RESTAPIforBlackmagicCameras.pdf`

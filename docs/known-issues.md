@@ -1,110 +1,118 @@
 # Known Issues & Technical Debt
 
-This file tracks known problems, design decisions that were made under constraint,
-and areas that need improvement. Updated as issues are discovered or resolved.
+This file tracks known problems, design decisions, and areas for future improvement.
+Updated as issues are discovered or resolved. Bugs fixed in the June 2026 rework are in the Resolved section.
 
 ---
 
 ## Active Issues
 
-### `apply_camera_format` blocks the event loop
-**File:** `app/routes/system.py`
+### Blocking HTTP calls inside async route handlers
+**Files:** `app/routes/system.py` (`apply_camera_format`, `update_camera_frequency`), `app/routes/cameras.py` (`update_name`)
 **Severity:** Medium
-**Description:** The `apply_camera_format` endpoint uses `requests.get()` (synchronous/blocking)
-inside an `async` function. For large camera counts, this blocks the entire FastAPI event loop
-while waiting for each camera to respond.
-**Fix:** Replace `requests.get()` calls with `asyncio.to_thread(requests.get, ...)` or migrate
-to `aiohttp`. Same applies to `update_camera_frequency`.
-**Workaround:** Only run format changes during maintenance windows when WebSocket latency
-spikes are acceptable.
+**Description:** Several endpoints use `requests.get()` / `requests.post()` (synchronous/blocking) directly inside `async` functions. This freezes the entire FastAPI event loop — all WebSocket updates, other requests, and the status polling loop are paused while each camera responds.
+For 100+ cameras with 3–10 s timeouts each, a single `apply_camera_format` call can block the loop for minutes.
+**Fix:** Wrap every `requests.*` call inside these handlers with `asyncio.to_thread()`:
+```python
+r = await asyncio.to_thread(requests.get, url, auth=auth, timeout=5)
+```
+Or migrate the affected handlers to `aiohttp` (already used in `services/status.py`).
+**Workaround:** Run format changes during maintenance windows.
 
-### `update_name` and `update_camera_frequency` also block event loop
-**File:** `app/routes/cameras.py`, `app/routes/system.py`
-**Severity:** Low-Medium
-**Description:** Same blocking `requests.get()` pattern as above.
-**Fix:** Same — wrap in `asyncio.to_thread()`.
-
-### Admin credentials in `.env` not enforced
-**File:** `app/routes/auth.py`, `.env.example`
-**Severity:** Medium
-**Description:** Default credentials are `admin:12345` via env vars. If `.env` is not
-configured before deployment, the defaults remain active.
-**Fix:** Add a startup check that refuses to start if default credentials are detected
-in non-development environments. Consider hashing the password at rest.
-
-### Session secret key defaults to hardcoded string
-**File:** `main.py`
-**Severity:** Medium
-**Description:** `SECRET_KEY` env var defaults to `"super_secret_key"` if not set.
-Any deployment without a proper `.env` is insecure.
-**Fix:** Raise an error on startup if `SECRET_KEY` is set to the default value
-(same as the credentials check above).
-
-### `sync_time` blocks per-camera in a loop (not concurrent)
+### `sync_time` iterates cameras sequentially, not concurrently
 **File:** `app/routes/system.py`
 **Severity:** Low
-**Description:** The sync_time route iterates cameras sequentially. For 100+ cameras,
-this takes minutes if each camera has a 3-second timeout.
-**Fix:** Use `asyncio.gather()` to run all `driver.sync_time()` calls concurrently,
-same pattern as the status polling loop.
+**Description:** The sync_time route loops over cameras one at a time. With 3 s timeouts and 100+ cameras, a full sync takes several minutes. The status polling uses `asyncio.gather()` for the same reason — sync_time should too.
+**Fix:**
+```python
+results = await asyncio.gather(*[
+    get_driver(cam.get("camera_type","panasonic")).sync_time(ip, username, password)
+    for cams in state.location_map.values()
+    for cam in cams
+    if state.camera_status_cache.get(cam["url"], {}).get("status") == "online"
+])
+```
+
+### Admin credentials and session secret not enforced
+**File:** `app/routes/auth.py`, `main.py`, `.env.example`
+**Severity:** Medium
+**Description:** Default credentials (`admin:12345`) and session key (`"super_secret_key"`) are active if `.env` is not configured before deployment. There is no startup check that rejects default values.
+**Fix:** On startup, compare `ADMIN_PASSWORD` and `SECRET_KEY` against their defaults and raise a `RuntimeError` if unchanged — unless an explicit `DEV_MODE=true` env var is set.
+
+### Tailwind CSS loaded from CDN on some pages, local file on others
+**Files:** `static/index.html`, `static/heatmap.html`, `static/edit.html` use Tailwind CDN (`cdn.tailwindcss.com`); `static/settings.html` uses local `/static/tailwind.min.css`
+**Severity:** Low
+**Description:** Inconsistent loading means settings.html may render differently if CDN is unavailable (e.g. in an air-gapped network where cameras live). The CDN version is also slightly different from the pinned local version.
+**Fix:** Standardise all pages to use the local `tailwind.min.css`. Also update the local file to a current version (`tailwind.min.css` in the repo is likely outdated).
 
 ### LRC columns missing from current CSV
 **File:** `routers/LRC.py`
 **Severity:** Low
-**Description:** `LRC.py` reads `SDNO_DESTINATION_ID`, `ROUTER ID`, `CONTROLLER`, `CAMERA`
-columns from the CSV. These columns do not exist in the current `CameraSetup.csv`, so
-the LRC module silently loads an empty mapping. LRC routing will not function until
-the CSV is extended with these columns.
-**Fix:** When LRC is needed, add the columns to the CSV and re-import into DB.
-Long-term: add `lrc_destination_id` and `lrc_source_id` columns to the Camera DB model
-(already defined, just unpopulated).
+**Description:** `LRC.py` reads `SDNO_DESTINATION_ID`, `ROUTER ID`, `CONTROLLER`, `CAMERA` columns. These do not exist in the current `CameraSetup.csv`, so the LRC module loads an empty mapping. LRC routing silently does nothing.
+**Fix:** When LRC is needed, extend the CSV with the required columns and re-upload. The `Camera` DB model already has `lrc_destination_id` and `lrc_source_id` fields ready to receive them.
 
 ### Camera `name` field empty for all current cameras
-**File:** `app/db_models.py`, `CameraSetup.csv`
+**File:** `CameraSetup.csv`
 **Severity:** Low
-**Description:** The `NAME` column in the CSV is blank for all 187 cameras.
-The dashboard falls back to showing `CAM NUMBER` instead, which works but is not descriptive.
-**Fix:** Populate the NAME column in the CSV. After re-upload, names will appear
-in the dashboard and logs.
+**Description:** The `NAME` column is blank for all 187 cameras. The dashboard shows `CAM NUMBER` as a fallback, which works but is not descriptive in logs or alerts.
+**Fix:** Populate the `NAME` column in the CSV. After re-upload the names will propagate through DB → `location_map` → dashboard and logs.
+
+### Blackmagic time sync not supported
+**File:** `app/cameras/blackmagic.py`
+**Severity:** Low (by design)
+**Description:** The BMD REST API v1 does not expose a clock-set endpoint. `BlackmagicDriver.sync_time()` always returns `False`. Running `/sync_time` will report BMD cameras as failed.
+**Fix:** Verify whether a newer API version or firmware adds a clock endpoint. Alternatively, use NTP at the network level for BMD cameras.
+
+### `ccd.db` not persisted across Docker restarts
+**File:** `docker-compose.yml`
+**Severity:** Low
+**Description:** The SQLite database is recreated from CSV on every container start (`import_csv_to_db()` is idempotent, so data is not lost, but cached fields like `model`/`version` are cleared and must be re-fetched).
+**Fix:** Add a Docker volume mount for `ccd.db`:
+```yaml
+volumes:
+  - ./ccd.db:/app/ccd.db
+```
 
 ---
 
 ## Resolved Issues
 
-| Date | Issue | Fix commit |
+| Date | Issue | Fix |
 |---|---|---|
-| 2026-06-12 | Double `lifespan()` definition — first one was dead code | `8f1b7a4` |
-| 2026-06-12 | `sync_time` compared status dict to string `"online"` | `8f1b7a4` |
-| 2026-06-12 | `time.sleep(20)` blocking async event loop in format change | `8f1b7a4` |
-| 2026-06-12 | `asyncio.create_task()` called from sync `log_event` | `8f1b7a4` |
-| 2026-06-12 | `connected_clients` and `location_lock` defined twice | `8f1b7a4` |
-| 2026-06-12 | Bare `except:` swallowing all exceptions including KeyboardInterrupt | `8f1b7a4` |
+| 2026-06-12 | Double `lifespan()` definition — first one was dead code, silently overwritten | commit `8f1b7a4` |
+| 2026-06-12 | `sync_time` compared status dict `{"status":"online"}` to string `"online"` — all cameras skipped | commit `8f1b7a4` |
+| 2026-06-12 | `time.sleep(20)` blocking async event loop in `apply_camera_format` | commit `8f1b7a4` |
+| 2026-06-12 | `asyncio.create_task()` called from sync `log_event` — crashes outside event loop | commit `8f1b7a4` |
+| 2026-06-12 | `connected_clients` and `location_lock` each defined twice — second shadowed first | commit `8f1b7a4` |
+| 2026-06-12 | Bare `except:` swallowing `KeyboardInterrupt` and masking real errors | commit `8f1b7a4` |
+| 2026-06-12 | `set.remove()` on WebSocket disconnect — raises `KeyError` if client already removed | commit `8f1b7a4` (changed to `discard()`) |
+| 2026-06-12 | `main.py` was a 1100-line monolith with no separation of concerns | commit `662379e` (refactored into `app/` package) |
+| 2026-06-12 | CSV-only inventory — no schema, no types, concurrent write races | commit `2a1e2d0` (replaced with SQLite via SQLModel) |
+| 2026-06-12 | Model-specific protocol logic (`sync_time`, `get_info`, `ping`) scattered in routes and services | commit `2a1e2d0` (consolidated into per-driver classes) |
+| 2026-06-12 | `settings.html` hardcoded dark-only — no light mode, no toggle | commit `8cd28a4` |
+| 2026-06-12 | Heatmap button on dashboard had `hover:bg-indigo-700` instead of `hover:bg-orange-700` | commit `8cd28a4` |
+| 2026-06-12 | Latency colour thresholds inconsistent between `index.html` (4 tiers) and `heatmap.html` (5 tiers) | commit `8cd28a4` (standardised to 5 tiers matching `dot-utils.js`) |
+| 2026-06-12 | Duplicate `<style>` block in `heatmap.html` (grid styles defined twice) | commit `8cd28a4` |
+| 2026-06-12 | `toggleDarkMode()` copy-pasted as 7-line inline function in `index.html` | commit `8cd28a4` (moved to `theme.js` export) |
 
 ---
 
 ## Design Decisions
 
 ### CSV kept alongside SQLite DB
-The original project used a flat CSV file as the camera inventory. SQLite was added as
-the authoritative backing store (typed schema, concurrent writes, relationships) while
-keeping the CSV as an import/export format for compatibility with existing workflows.
-On each startup, the CSV is upserted into the DB, so operators can still edit the file
-directly and restart the service.
+The original project used a flat CSV file as the camera inventory. SQLite was added (June 2026) as the authoritative backing store — typed schema, concurrent write safety, relationships — while keeping the CSV as an import/export format for operator compatibility. On each startup, the CSV is upserted into the DB, so operators can still edit the file directly and restart. `GET /get_csv` regenerates CSV from the DB on demand.
 
-### `location_map` kept as in-memory cache
-Rather than querying the DB on every request, all routes read from `state.location_map`
-(a plain Python dict rebuilt from the DB at startup). This keeps request latency low
-and avoids the complexity of async DB sessions throughout the route layer.
-The trade-off: camera edits require a reload of `location_map` (done automatically by
-the inventory service after any CSV/DB write).
+### `location_map` as in-memory cache
+All routes read from `state.location_map` (a plain Python dict rebuilt from DB at startup) rather than querying the DB on every request. This keeps request latency negligible and avoids async DB sessions throughout the route layer. The trade-off is that camera edits require a `load_from_db()` call — this is done automatically after every CSV/DB write operation.
 
 ### Drivers are stateless singletons
-Camera drivers hold no state — they are pure functions over HTTP. A single instance
-per type is registered at startup (`app/cameras/__init__.py`). This avoids per-request
-instantiation overhead and keeps the driver interface easy to test.
+Camera drivers hold no instance state — they are pure HTTP functions. One instance per type is registered at startup in `app/cameras/__init__.py`. This makes them trivially safe to share across concurrent requests and straightforward to test in isolation.
 
-### Panasonic `sync_time` calls `get_info()` to detect model
-The Panasonic driver calls `get_info()` inside `sync_time()` to determine which endpoint
-to use (AW-UE150 vs AW-HE130 use different CGI paths). This makes `sync_time` slightly
-slower (two round trips per camera) but keeps all Panasonic protocol knowledge inside
-the driver rather than in the route or service layer.
+### Panasonic `sync_time` calls `get_info()` internally
+The Panasonic driver must detect the camera model (UE150 vs HE130 use different CGI endpoints) before syncing time. Rather than reading the cached `model` field from `location_map` (which may be stale), the driver calls `get_info()` at sync time. This costs one extra round trip per camera but keeps all Panasonic protocol knowledge inside the driver, not in the route or service layer.
+
+### Sony and BMD command encoding
+Panasonic commands are raw protocol strings (`ORS:0`, `#APC80008000`). Sony and BMD use HTTP REST or CGI APIs whose calls cannot be encoded as simple strings. The solution: each translator encodes the full HTTP call as a JSON string (`{"method":"PUT","path":"...","body":{...}}`), and the driver's `send_command()` parses and executes it. This keeps the `send_command(ip, command_str)` interface uniform across all driver types.
+
+### 5-tier latency colour system
+The dashboard uses five visual tiers for camera ping latency, defined in `static/dot-utils.js` and `static/css/tokens.css`. The thresholds (20/50/100/200 ms) are chosen for cameras on a broadcast LAN where <20 ms is normal and >200 ms indicates a routing problem. All four pages now use the same tiers.

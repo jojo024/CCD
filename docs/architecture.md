@@ -15,9 +15,13 @@ app/
   cameras/
     base.py              Abstract CameraDriver + CommandTranslator interfaces
     panasonic.py         Panasonic PTZ driver (AW-UE150 / UE70 / HE130 / HR140)
+    sony.py              Sony FR7 driver
+    blackmagic.py        Blackmagic Studio Camera Micro driver
     __init__.py          Driver registry — get_driver(camera_type) -> CameraDriver
   controllers/
-    panasonic_controller.py  Translates generic commands to Panasonic protocol strings
+    panasonic_controller.py   Translates generic commands to Panasonic protocol strings
+    sony_controller.py        Translates generic commands to Sony CGI JSON strings
+    blackmagic_controller.py  Translates generic commands to BMD REST JSON strings
   services/
     status.py            Camera polling loop, ping, model info fetch, WS broadcast
     snapshot.py          JPEG snapshot download via driver
@@ -28,7 +32,15 @@ app/
     scenes.py            Scene apply / send / copy / upload
     inventory.py         CSV upload/download, in-browser edit
     system.py            Time sync, format change, log management
-static/                  HTML/JS/CSS frontend (no build step, Tailwind via CDN)
+static/
+  css/tokens.css         CSS custom properties (design tokens, light + dark)
+  theme.js               Dark mode setup + toggle (exported, used by all pages)
+  ws.js                  WebSocket connection helper
+  dot-utils.js           Latency colour helper (getDotColor) — 5-tier system
+  index.html             Main dashboard
+  settings.html          Format / time sync / scene settings
+  edit.html              In-browser CSV editor
+  heatmap.html           Full-page camera status grid
 documentation/           Vendor protocol PDFs
 CameraSetup.csv          Camera inventory source file (imported into DB on startup)
 ccd.db                   SQLite database (gitignored — generated at runtime)
@@ -53,8 +65,20 @@ Browser / client
 POST /camera/control  {ip, controller, camera, command}
   -> app/routes/cameras.py :: camera_control()
   -> router.py :: route_command()
-      -> controllers/panasonic_controller.py :: translate()  ->  "#APC80008000"
-      -> app/cameras/panasonic.py :: send_command()          ->  HTTP GET to camera
+      -> controllers/<type>_controller.py :: translate()  ->  protocol string
+      -> app/cameras/<type>.py :: send_command()          ->  HTTP to camera
+```
+
+Example — Panasonic pan command:
+```
+translate({type:"move", action:"pan", value:80})  ->  "#P80"
+PanasonicDriver.send_command(ip, "#P80")          ->  GET /cgi-bin/aw_ptz?cmd=%23P80
+```
+
+Example — BMD zoom command:
+```
+translate({type:"move", action:"zoom", value:50})  ->  '{"method":"PUT","path":"/control/api/v1/lens/zoom","body":{"normalised":0.5}}'
+BlackmagicDriver.send_command(ip, ...)             ->  PUT /control/api/v1/lens/zoom  {"normalised":0.5}
 ```
 
 ### Status polling (background, every 10 s)
@@ -74,7 +98,7 @@ All shared runtime state lives in `app/state.py`. No other module holds authorit
 
 | Object | Type | Purpose |
 |---|---|---|
-| `location_map` | `dict[str, list[dict]]` | Camera inventory keyed by location. Rebuilt from DB on startup and after CSV edits. |
+| `location_map` | `dict[str, list[dict]]` | Camera inventory keyed by location. Rebuilt from DB on startup and after CSV edits. Entries include `camera_type`. |
 | `camera_status_cache` | `dict[str, {status, latency}]` | Last known online/offline per IP. Short TTL (10 s). |
 | `camera_info_cache` | `dict[str, {model, title, version, format, timestamp}]` | Model/version info per IP. Long TTL (1 hour). |
 | `status_clients` | `set[WebSocket]` | Connected dashboards receiving status broadcasts. |
@@ -93,25 +117,57 @@ SQLite file at `ccd.db` (project root). Managed via SQLModel (SQLAlchemy + Pydan
 3. `load_from_db()` — rebuilds `state.location_map` from DB
 
 The **CSV file is the import format**. The **DB is the source of truth** at runtime.
-`get_csv` exports the current DB state back to CSV format on demand.
+`GET /get_csv` exports the current DB state back to CSV on demand.
+
+**Camera table key columns:**
+
+| Column | Source | Purpose |
+|---|---|---|
+| `ip` | CSV `URL` | Hostname/IP used for all camera HTTP calls |
+| `number` | CSV `CAM NUMBER` | Display number in dashboard |
+| `location` | CSV `LOCATION` | Groups cameras in the UI |
+| `camera_type` | Derived from CSV `Cam Type` via `CAM_TYPE_TO_DRIVER` | Selects which driver to use |
+| `lrc_destination_id` | CSV `SDNO_DESTINATION_ID` | LRC routing (optional) |
+| `model`, `title`, `version`, `fmt` | Live from camera | Cached by status service |
 
 ---
 
 ## Camera Driver System
 
-Each camera brand has a driver in `app/cameras/` that implements `CameraDriver`:
+Each camera brand has a driver in `app/cameras/` implementing `CameraDriver`:
 
-| Method | Purpose |
-|---|---|
-| `ping(ip)` | Check reachability, return `(online, latency_ms)` |
-| `send_command(ip, cmd)` | Send a pre-built protocol string, return result dict |
-| `get_info(ip)` | Fetch model, title, firmware version, video format |
-| `get_snapshot(ip)` | Return raw JPEG bytes |
-| `sync_time(ip, user, pw)` | Set camera clock to system time, return success bool |
+| Method | Panasonic | Sony FR7 | Blackmagic |
+|---|---|---|---|
+| `ping` | GET `/` (root) | GET `/command/inquiry.cgi?inq=system` | GET `/control/api/v1/system` |
+| `send_command` | CGI GET `/cgi-bin/aw_cam` or `aw_ptz` | CGI GET via JSON-encoded path+params | REST PUT/GET via JSON-encoded method+path+body |
+| `get_info` | `camdata.html` + `inquiry.cgi` + `QSV` | `inquiry.cgi?inq=system|network` | `/control/api/v1/system` + `/video` |
+| `get_snapshot` | MJPEG stream extraction | Not supported (returns None) | Not supported (returns None) |
+| `sync_time` | POST `/cgi-bin/date_time` or `set_basic` (model-dependent) | POST `/command/datetime.cgi` | Not supported (v1 API has no clock endpoint) |
 
-The driver registry in `app/cameras/__init__.py` maps the `camera_type` DB field to a driver instance. Adding a new camera type means: implement the interface, register the instance, map the CSV type identifier.
+Command string formats by driver type:
+- **Panasonic:** raw protocol string e.g. `ORS:0` or `#APC80008000`
+- **Sony:** JSON `{"path": "/command/ptzf.cgi", "params": {"pan": "80"}}`
+- **Blackmagic:** JSON `{"method": "PUT", "path": "/control/api/v1/lens/zoom", "body": {"normalised": 0.5}}`
 
-See `docs/adding-camera-types.md` for the step-by-step guide.
+---
+
+## Frontend Design System
+
+All four pages share a consistent styling foundation:
+
+- **`static/css/tokens.css`** — 20 CSS custom properties for light/dark mode: backgrounds, text, borders, status colours, 5-tier latency colours, button colours
+- **`static/theme.js`** — exports `setupDarkMode()` and `toggleDarkMode()`; all pages import these rather than duplicating the logic
+- **`static/dot-utils.js`** — exports `getDotColor(status, latency)` returning a Tailwind class for the 5-tier latency system
+
+Latency colour tiers (standardised across all pages):
+
+| Threshold | Tailwind class | Token |
+|---|---|---|
+| < 20 ms | `bg-green-500` | `--latency-excellent` |
+| < 50 ms | `bg-yellow-200` | `--latency-good` |
+| < 100 ms | `bg-yellow-400` | `--latency-ok` |
+| < 200 ms | `bg-orange-400` | `--latency-slow` |
+| >= 200 ms | `bg-red-500` | `--latency-bad` |
 
 ---
 
@@ -131,3 +187,5 @@ New connections receive an immediate full status snapshot so the UI does not wai
 `routers/LRC.py` listens on a TCP socket for Panasonic LRC (Live Routing Control) messages. On a `ROUTE` message it maps destination/source IDs — stored in CSV columns `SDNO_DESTINATION_ID` and `ROUTER ID` — to a camera IP and calls `route_command()` directly.
 
 The LRC listener runs as an async background task started from `routers/lrc_runner.py`.
+
+> **Note:** The current `CameraSetup.csv` does not include the LRC columns, so the listener loads an empty map and routing is inactive. See `docs/known-issues.md`.
