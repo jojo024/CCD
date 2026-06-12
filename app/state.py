@@ -1,0 +1,29 @@
+import asyncio
+from fastapi import WebSocket
+
+# Camera inventory loaded from CSV
+location_map: dict = {}
+
+# Ping cache: ip -> (status_str, timestamp, latency_ms)
+status_cache: dict = {}
+
+# Live status: ip -> {"status": str, "latency": int|None}
+camera_status_cache: dict = {}
+
+# Model/version info: ip -> {"model", "title", "version", "format", "timestamp"}
+camera_info_cache: dict = {}
+
+# Consecutive failure counts per IP
+failure_counts: dict = {}
+
+# Last broadcast payload — used to avoid redundant WS sends
+last_sent_status: dict = {}
+
+# WebSocket client sets
+status_clients: set[WebSocket] = set()
+log_clients: set[WebSocket] = set()
+connected_clients: set[WebSocket] = set()
+
+# Locks
+status_lock = asyncio.Lock()
+location_lock = asyncio.Lock()
