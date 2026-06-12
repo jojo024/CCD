@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <title>Camera Heatmap</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = { darkMode: 'class' };
+    if (localStorage.getItem('darkMode') === 'true') {
+      document.documentElement.classList.add('dark');
+    }
+  </script>
+  <script type="module">
+    import { setupDarkMode } from '/static/theme.js';
+    import { connectStatusWS } from '/static/ws.js';
+    setupDarkMode();
+    connectStatusWS(updateCameraStatus);
+  </script>
+  <style>
+  .grid-cols-auto-fit {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(60px, 1fr));
+    gap: 8px;
+  }
+    </style>
+
+
+<style>
+  .grid-cols-auto-fit {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(80px, 1fr));
+    gap: 8px;
+  }
+  .camera-tile {
+    aspect-ratio: 1 / 1;
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: bold;
+    font-size: 0.875rem;
+    border-radius: 0.5rem;
+    border: 2px solid white;
+    color: white;
+    background-color: #4B5563; /* fallback gray-600 */
+  }
+  html, body {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+  }
+  body {
+    display: flex;
+    flex-direction: column;
+  }
+  #heatmapContainer {
+    flex-grow: 1;
+  }
+</style>
+
+</head>
+<body class="bg-gray-100 dark:bg-gray-900 text-black dark:text-white p-6">
+    <div class="w-full mx-auto mb-6">
+    <div class="flex justify-between items-center">
+        <div class="flex items-center gap-3">
+        <a href="/" class="text-2xl hover:underline">←</a>
+        <h1 class="text-3xl font-bold">Camera Status</h1>
+        </div>
+        <div class="flex gap-2">
+        <button onclick="setStyle('grid')" class="bg-blue-600 text-white px-3 py-1 rounded">Grid</button>
+        <button onclick="setStyle('compact')" class="bg-green-600 text-white px-3 py-1 rounded">List</button>
+        </div>
+    </div>
+    </div>
+
+    <div id="heatmapContainer" class="space-y-6"></div>
+    </div>
+
+
+  <script>
+    let currentStyle = 'compact';
+    let heatmapInitialized = false;
+    let locationsData = {};
+    let cachedStatus = {};
+
+    function setStyle(style) {
+      currentStyle = style;
+      renderHeatmap(true);
+      updateCameraStatus(cachedStatus);
+    }
+
+        function getStyleClass(style) {
+        if (style === 'compact') return "flex flex-wrap justify-center gap-1 p-2";
+        if (style === 'grid') return "grid grid-cols-auto-fit p-2";
+        return "flex flex-wrap justify-center gap-1 p-2";
+        }
+
+
+
+    function updateCameraStatus(data) {
+        for (const ip in data) {
+            const { status, latency } = data[ip];
+            const latencyValue = Number(latency ?? Infinity);
+
+            const dots = document.querySelectorAll(`[data-key="${ip}"]`);
+            dots.forEach(dot => {
+            dot.classList.remove("bg-red-500", "bg-green-500", "bg-orange-400", "bg-yellow-400", "bg-yellow-200");
+
+            if (status !== "online") {
+                dot.classList.add("bg-red-500");
+            } else {
+                if (latencyValue < 40) dot.classList.add("bg-green-500");
+                else if (latencyValue < 60) dot.classList.add("bg-yellow-200");
+                else if (latencyValue < 80) dot.classList.add("bg-yellow-400");
+                else if (latencyValue < 120) dot.classList.add("bg-orange-400");
+                else dot.classList.add("bg-red-500");
+            }
+
+            dot.title = `${ip} – ${status} (${latency ?? '∞'}ms)`;
+            });
+        }
+        }
+
+
+
+    function renderHeatmap(force = false) {
+  const container = document.getElementById("heatmapContainer");
+  container.innerHTML = "";
+
+  if (currentStyle === 'grid') {
+    fetch('/locations')
+      .then(res => res.json())
+      .then(locationsData => {
+        let allCams = [];
+        for (const loc in locationsData) {
+          allCams = allCams.concat(locationsData[loc]);
+        }
+
+        const grid = document.createElement("div");
+        grid.className = getStyleClass(currentStyle);
+        allCams.forEach(cam => {
+          const dot = document.createElement("div");
+          dot.className = "camera-tile";
+          dot.innerText = cam.number;
+          dot.title = `${cam.number} - ${cam.url}`;
+          dot.dataset.key = cam.url;
+          grid.appendChild(dot);
+        });
+        container.appendChild(grid);
+        updateCameraStatus(cachedStatus);
+      });
+  } else {
+    Object.keys(locationsData).sort().forEach(loc => {
+      let section = document.getElementById(`section-${loc}`);
+      if (!section || force) {
+        section = document.createElement("div");
+        section.id = `section-${loc}`;
+        if (force) container.appendChild(section);
+
+        const title = document.createElement("h2");
+        title.textContent = loc;
+        title.className = "text-xl font-semibold text-indigo-600 mb-2 text-center";
+        section.innerHTML = '';
+        section.appendChild(title);
+
+        const grid = document.createElement("div");
+        grid.id = `grid-${loc}`;
+        grid.className = getStyleClass(currentStyle);
+
+        locationsData[loc].forEach(cam => {
+          const dot = document.createElement("div");
+          dot.className = "w-6 h-6 rounded-full border-2 border-white";
+          dot.title = `${cam.number} - ${cam.url}`;
+          dot.dataset.key = `${cam.url}`;
+          grid.appendChild(dot);
+        });
+
+        section.appendChild(grid);
+      } else {
+        const grid = document.getElementById(`grid-${loc}`);
+        if (grid) grid.className = getStyleClass(currentStyle);
+      }
+    });
+  }
+};
+
+    async function fetchData() {
+        try {
+            const [locRes, statusRes] = await Promise.all([
+            heatmapInitialized ? null : fetch('/locations'),
+            fetch('/camera_status')
+            ]);
+
+            if (!heatmapInitialized) {
+            locationsData = await locRes.json();
+            renderHeatmap();
+            heatmapInitialized = true;
+            }
+
+            const statusData = await statusRes.json();
+            cachedStatus = statusData;
+            updateCameraStatus(statusData);
+        } catch (err) {
+            console.error("Heatmap fetch error:", err);
+        }
+        }
+
+
+    document.addEventListener("DOMContentLoaded", () => {
+        const layout = localStorage.getItem("preferredLayout") || "compact";
+        setStyle(layout); // <- This ensures rendering happens
+        fetchData();
+        setInterval(fetchData, 60000);
+        });
+
+  </script>
+</body>
+</html>

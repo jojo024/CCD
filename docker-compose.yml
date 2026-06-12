@@ -1,0 +1,16 @@
+services:
+  ccd:
+    build: .
+    # host networking lets the container reach cameras on your LAN
+    # using the same IPs as the Ubuntu machine itself
+    network_mode: host
+    restart: unless-stopped
+    volumes:
+      # persistent data — survives container rebuilds
+      - ./logs:/app/logs
+      - ./snapshots:/app/snapshots
+      - ./scenefiles:/app/scenefiles
+      # live config — edit on the host, container sees changes immediately
+      - ./CameraSetup.csv:/app/CameraSetup.csv
+    environment:
+      - PYTHONPATH=/app

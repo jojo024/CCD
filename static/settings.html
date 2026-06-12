@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Camera Settings</title>
+  <link href="/static/tailwind.min.css" rel="stylesheet">
+  <style>
+    body {
+      opacity: 0;
+      transition: opacity 0.4s ease-in-out;
+    }
+    body.fade-in {
+      opacity: 1;
+    }
+  </style>
+  <script>
+    document.addEventListener('DOMContentLoaded', () => {
+      document.body.classList.add('fade-in');
+    });
+
+    const formats = {
+      "720/59.94p": "01", "720/50p": "02", "1080/59.94i": "04", "1080/50i": "05",
+      "1080/29.97psF": "07", "1080/25psF": "08", "1080/23.98psF": "0A",
+      "1080/59.94p": "10", "1080/50p": "11", "1080/29.97p": "14", "1080/25p": "15",
+      "1080/23.98p (over 59.94i/p)": "16", "2160/29.97p": "17", "2160/25p": "18",
+      "2160/59.94p": "19", "2160/50p": "1A", "2160/23.98p": "1B", "2160/24p": "21",
+      "1080/24p": "22", "1080/23.98p": "23"
+    };
+
+    const reverseFormats = Object.fromEntries(
+      Object.entries(formats).map(([k, v]) => ["0X" + v.toUpperCase(), k])
+    );
+
+    function getFrequencyDomain(hex) {
+      const map = {
+        "01": "0", "04": "0", "07": "0", "0A": "0", "10": "0", "14": "0", "16": "0", "17": "0", "19": "0", "1B": "0",
+        "02": "1", "05": "1", "08": "1", "11": "1", "15": "1", "18": "1", "1A": "1",
+        "21": "2", "22": "2", "23": "3"
+      };
+      return map[hex.toUpperCase()] || "";
+    }
+
+    function updateCameraStatus(data) {
+      cameraStatus = Object.values(data || {});
+      checkFormatMismatches();
+    }
+
+    function connectStatusWS() {
+      const ws = new WebSocket("ws://" + window.location.host + "/ws/status");
+      ws.onmessage = (event) => {
+        try {
+          const data = JSON.parse(event.data);
+          if (data.type === "status") {
+            updateCameraStatus(data.data);
+          }
+        } catch (err) {
+          console.error("WebSocket parse error:", err);
+        }
+      };
+      ws.onclose = () => setTimeout(connectStatusWS, 5000);
+    }
+
+    function wait(ms) {
+      return new Promise(resolve => setTimeout(resolve, ms));
+    }
+
+
+    let cameraStatus = [];
+    let rebootingIPs = [];
+
+   async function checkFormatMismatches() {
+      const selectedFormat = document.getElementById("formatSelect").value;
+      const selectedHex = formats[selectedFormat];
+      const mismatchOutput = document.getElementById("mismatchList");
+      const resultBox = document.getElementById("result");
+
+      mismatchOutput.innerHTML = "";
+      resultBox.innerHTML = "";
+      localStorage.setItem("lastFormat", selectedFormat);
+
+      let cams = cameraStatus;
+
+      // If WebSocket hasn't populated yet, fall back to fetch
+      if (!cams || cams.length === 0) {
+        try {
+          const res = await fetch("/get_camera_status");
+          const data = await res.json();
+          cams = data.cameras || [];
+        } catch (err) {
+          console.error("Failed to fetch camera status:", err);
+          mismatchOutput.innerHTML = `<div class='text-red-500'>Failed to load camera status</div>`;
+          return;
+        }
+      }
+
+      const onlineCams = cams.filter(cam => cam.status === "online");
+      const mismatched = onlineCams.filter(cam => {
+        const camHex = cam.format?.replace(/^0x/i, '').toUpperCase().padStart(2, '0');
+        return camHex !== selectedHex;
+      });
+
+      if (onlineCams.length === 0) {
+        mismatchOutput.innerHTML = `<div class='text-gray-400'>No cameras online.</div>`;
+        return;
+      }
+
+      if (mismatched.length === 0) {
+        mismatchOutput.innerHTML = `<div class='text-green-500'>All online cameras match the selected format.</div>`;
+        return;
+      }
+
+      const header = document.createElement("div");
+      header.className = "text-yellow-400 font-semibold mb-2";
+      header.textContent = "Cameras that will be updated:";
+      mismatchOutput.appendChild(header);
+
+      mismatched.forEach(cam => {
+        const camHex = cam.format?.replace(/^0x/i, '').toUpperCase().padStart(2, '0');
+        const readableFormat = reverseFormats["0X" + camHex] || camHex || 'Unknown';
+        const line = document.createElement("div");
+        line.textContent = `${cam.number} (${cam.ip}) - Current: ${readableFormat}`;
+        mismatchOutput.appendChild(line);
+      });
+    }
+
+      async function updateSettings() {
+        const selectedFormat = document.getElementById("formatSelect").value;
+        const username = localStorage.getItem("camUser");
+        const password = localStorage.getItem("camPass");
+        const selectedHex = formats[selectedFormat];
+        const selectedDomain = getFrequencyDomain(selectedHex);
+        const resultBox = document.getElementById("result");
+
+        if (!username || !password) return alert("Login first");
+
+        resultBox.innerHTML = `<div class="text-blue-400">Applying format, please wait...</div>`;
+
+        // Pull current format info first
+        await fetch("/refresh_camera_info", { method: "POST" });
+
+        const statusRes = await fetch("/get_camera_status");
+        const cameraData = await statusRes.json();
+        const cams = cameraData.cameras || [];
+
+        const onlineCams = cams.filter(cam => cam.status === "online");
+        const changingDomain = onlineCams.some(cam => {
+          const camHex = cam.format?.replace(/^0x/i, '').toUpperCase().padStart(2, '0');
+          const camDomain = getFrequencyDomain(camHex);
+          return camDomain !== selectedDomain;
+        });
+
+        if (changingDomain) {
+          const confirmReboot = confirm("This will reboot affected cameras due to frequency domain change. Continue?");
+          if (!confirmReboot) return;
+
+          const freqRes = await fetch("/update_camera_frequency", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ format: selectedFormat, username, password })
+          });
+
+          const freqResult = await freqRes.json();
+          const rebooting = freqResult.rebooting || [];
+
+          resultBox.innerHTML = `<div class='text-yellow-400'>Waiting for cameras to reboot...</div>`;
+
+          await wait(30000); // Initial wait
+
+          // Poll until rebooted cameras are online
+          let online = [];
+          for (let i = 0; i < 10 && online.length < rebooting.length; i++) {
+            const status = await fetch("/get_camera_status").then(r => r.json());
+            online = rebooting.filter(ip => status.cameras.some(c => c.ip === ip && c.status === "online"));
+            await wait(3000);
+          }
+        }
+
+        // Apply Format
+        const res = await fetch("/apply_camera_format", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ format: selectedFormat, username, password })
+        });
+
+        const result = await res.json();
+        resultBox.innerHTML = "";
+
+        if (result.updated?.length) {
+          const updated = document.createElement("div");
+          updated.className = "text-green-500 font-semibold mb-2";
+          updated.textContent = `Updated: ${result.updated.join(", ")}`;
+          resultBox.appendChild(updated);
+        }
+
+        if (result.already_correct?.length) {
+          const correct = document.createElement("div");
+          correct.className = "text-yellow-500 font-semibold mb-2";
+          correct.innerHTML = `Already correct:<br>` + result.already_correct.map(c => `- ${c}`).join("<br>");
+          resultBox.appendChild(correct);
+        }
+
+        if (result.failed?.length) {
+          const fail = document.createElement("div");
+          fail.className = "text-red-500 font-semibold mb-2";
+          fail.innerHTML = `Failed:<br>` + result.failed.map(c => `- ${c}`).join("<br>");
+          resultBox.appendChild(fail);
+        }
+
+        // 🔁 Wait for backend to update formats and push over socket
+        await wait(2000);
+        await fetch("/refresh_camera_info", { method: "POST" });
+        await wait(1000);
+
+        // ❗ Final step: wait for WebSocket push to complete
+        await wait(1000);
+        checkFormatMismatches();
+      }
+
+
+
+
+    window.onload = async () => {
+      const select = document.getElementById("formatSelect");
+      for (const key in formats) {
+        const option = document.createElement("option");
+        option.value = key;
+        option.text = key;
+        select.appendChild(option);
+      }
+
+      const lastFormat = localStorage.getItem("lastFormat");
+      if (lastFormat && formats[lastFormat]) {
+        select.value = lastFormat;
+      }
+
+      await fetch("/refresh_camera_info", { method: "POST" });
+      connectStatusWS();
+    };
+
+
+    async function syncTime() {
+    const username = localStorage.getItem("camUser");
+    const password = localStorage.getItem("camPass");
+
+    if (!username || !password) {
+        alert("Please log in first.");
+        return;
+    }
+
+    const res = await fetch('/sync_time', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password })
+    });
+
+    const result = await res.json();
+    alert(result.status === 'success' ? "Time synced successfully!" : "Some cameras failed: " + (result.failed || []).join(", "));
+    }
+  </script>
+  <script>
+    async function promptSceneBackup() {
+    const camNumber = prompt("Enter camera number to back up scenes from:");
+    if (!camNumber) return;
+
+    const cam = cameraStatus.find(c => c.number == camNumber);
+
+
+    if (!cam) {
+        alert("Camera not found.");
+        return;
+    }
+
+    const username = localStorage.getItem("camUser");
+    const password = localStorage.getItem("camPass");
+
+    if (!username || !password) {
+        alert("Please log in first.");
+        return;
+    }
+
+    const res = await fetch("/copy_scenes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+        ip: cam.ip,
+        model: cam.model || "AW-UNKNOWN",
+        username,
+        password
+        })
+    });
+
+    const result = await res.json();
+    if (res.ok) {
+        alert("Scenes backed up:\n" + result.files.join("\n"));
+    } else {
+        alert("Error: " + result.error);
+    }
+    }
+    </script>
+
+</head>
+<body class="bg-gray-900 text-white min-h-screen p-6">
+  <div class="max-w-4xl mx-auto">
+    <div class="mb-6">
+    <div class="flex items-center gap-3 mb-2">
+        <a href="/" class="text-2xl hover:underline">←</a>
+        <h1 class="text-2xl font-bold">Camera Settings</h1>
+    </div>
+    <div class="flex gap-3">
+        <button onclick="syncTime()" class="bg-gray-600 text-white px-4 py-1 rounded hover:bg-gray-700">Sync Time</button>
+        <button onclick="promptSceneBackup()" class="bg-purple-600 text-white px-4 py-1 rounded hover:bg-purple-700">Copy Scenes</button>
+        <a href="/static/scene_settings.html"><button class="bg-indigo-600 text-white px-4 py-1 rounded hover:bg-indigo-700">Scene Settings</button></a>
+
+    </div>
+    </div>
+
+
+    <div class="bg-gray-800 p-4 rounded-lg shadow-md mb-4">
+      <label for="formatSelect" class="block text-sm font-medium mb-2">Select Camera Format</label>
+      <select id="formatSelect" onchange="checkFormatMismatches()" class="w-full p-2 rounded bg-gray-700 text-white border border-gray-600">
+      </select>
+      <button onclick="updateSettings()" class="mt-4 px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded text-white">Apply Format</button>
+    </div>
+
+    <div id="mismatchList" class="mb-6 text-sm"></div>
+    <div id="result" class="mt-6 text-sm"></div>
+  </div>
+</body>
+</html>

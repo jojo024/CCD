@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Edit CSV</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = { darkMode: 'class' };
+  </script>
+  <style>
+    html { color-scheme: light dark; }
+    td, th {
+      border: 1px solid #4b5563;
+      padding: 6px;
+      min-width: 120px;
+      position: relative;
+    }
+    td input {
+      background: transparent;
+      border: none;
+      width: 100%;
+      color: inherit;
+    }
+    .selected {
+      background-color: rgba(96, 165, 250, 0.5);
+    }
+    .context-menu {
+      position: absolute;
+      z-index: 50;
+      background: white;
+      border: 1px solid #ccc;
+      border-radius: 0.25rem;
+    }
+    .dark .context-menu {
+      background: #1f2937;
+      color: white;
+      border-color: #4b5563;
+    }
+    .fade-out {
+      transition: opacity 1s ease-out;
+      opacity: 0;
+    }
+  </style>
+</head>
+<body class="bg-white text-black dark:bg-gray-900 dark:text-white p-6 font-sans min-h-screen">
+<script>
+  const dark = localStorage.getItem('darkMode') === 'true';
+  if (dark) {
+    document.documentElement.classList.add('dark');
+  } else {
+    document.documentElement.classList.remove('dark');
+  }
+</script>
+
+<div class="max-w-7xl mx-auto">
+  <div class="flex items-center gap-3 mb-4">
+    <a href="/" class="text-2xl hover:underline">←</a>
+    <h1 class="text-3xl font-bold">Edit CSV</h1>
+  </div>
+
+  <div class="overflow-x-auto max-h-[70vh] border border-gray-300 dark:border-gray-700 rounded">
+    <table id="csvTable" class="table-auto w-full border-collapse text-sm text-left"></table>
+  </div>
+
+  <div class="flex flex-wrap gap-3 mt-6 mb-4">
+    <button onclick="addRow()" class="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700">+ Add Row</button>
+    <button onclick="addColumn()" class="bg-indigo-600 text-white px-4 py-2 rounded hover:bg-indigo-700">+ Add Column</button>
+    <button onclick="saveCSV()" class="bg-teal-600 text-white px-6 py-2 rounded hover:bg-teal-700">💾 Save</button>
+  </div>
+
+  <div id="status" class="text-sm text-gray-500 dark:text-gray-400 h-6"></div>
+
+<script>
+  let selectedCells = [], lastSelected = null, dragData = null;
+  let undoStack = [], redoStack = [];
+
+  function detectDelimiter(text) {
+    const firstLine = text.split(/\r?\n/)[0];
+    const counts = { ',': (firstLine.match(/,/g) || []).length, ';': (firstLine.match(/;/g) || []).length, '\t': (firstLine.match(/\t/g) || []).length };
+    return Object.entries(counts).reduce((a, b) => (b[1] > a[1] ? b : a))[0];
+  }
+
+  function parseCSV(text, delimiter) {
+    const rows = text.trim().split(/\r?\n/).map(line => line.split(delimiter));
+    return rows;
+  }
+
+  function createTable(data) {
+    const table = document.getElementById('csvTable');
+    table.innerHTML = '';
+    const colCount = Math.max(...data.map(row => row.length));
+    data.forEach((row, rowIndex) => {
+      const tr = document.createElement('tr');
+      for (let colIndex = 0; colIndex < colCount; colIndex++) {
+        const td = document.createElement('td');
+        const input = document.createElement('input');
+        input.value = row[colIndex] || '';
+        input.addEventListener('focus', e => handleCellFocus(e, td));
+        td.appendChild(input);
+        td.addEventListener('mousedown', e => startDrag(e, td, rowIndex, colIndex));
+        tr.appendChild(td);
+      }
+      table.appendChild(tr);
+    });
+  }
+
+  
+  function handleCellFocus(e, td) {
+    clearSelection(); // Always clear selection when focusing a new cell
+    const rowIndex = [...td.parentElement.parentElement.children].indexOf(td.parentElement);
+    const colIndex = [...td.parentElement.children].indexOf(td);
+    selectedCells = [td];
+    td.classList.add('selected');
+    lastSelected = { row: rowIndex, col: colIndex };
+  }
+
+  function clearSelection() {
+    const allCells = document.querySelectorAll('#csvTable td');
+    allCells.forEach(td => td.classList.remove('selected'));
+    selectedCells = [];
+  }
+
+  function startDrag(e, td, row, col) {
+    const val = td.querySelector('input').value;
+    dragData = { startRow: row, startCol: col, value: val, cells: [], initial: getData() };
+    const move = ev => handleDrag(ev, row, col, val);
+    const up = () => {
+      if (dragData && dragData.cells.length) {
+        undoStack.push(dragData.initial);
+        redoStack = [];
+      }
+      document.removeEventListener('mousemove', move);
+      document.removeEventListener('mouseup', up);
+      dragData = null;
+    };
+    document.addEventListener('mousemove', move);
+    document.addEventListener('mouseup', up);
+  }
+
+  function handleDrag(e, row, col, value) {
+    const cell = document.elementFromPoint(e.clientX, e.clientY)?.closest('td');
+    if (!cell || !cell.querySelector('input')) return;
+    const rowIndex = [...cell.parentElement.parentElement.children].indexOf(cell.parentElement);
+    const colIndex = [...cell.parentElement.children].indexOf(cell);
+    const isNumber = !isNaN(value);
+    const base = parseFloat(value);
+    const diffR = rowIndex - row;
+    const diffC = colIndex - col;
+    if (dragData.cells.length) dragData.cells.forEach(c => c.classList.remove('selected'));
+    dragData.cells = [];
+
+    const table = document.getElementById('csvTable');
+    for (let r = Math.min(row, rowIndex); r <= Math.max(row, rowIndex); r++) {
+      for (let c = Math.min(col, colIndex); c <= Math.max(col, colIndex); c++) {
+        const target = table.rows[r]?.cells[c];
+        if (target && target.querySelector('input')) {
+          target.classList.add('selected');
+          target.querySelector('input').value = isNumber ? base + (r - row) + (c - col) : value;
+          dragData.cells.push(target);
+        }
+      }
+    }
+  }
+
+  function fillSelection() {
+    if (selectedCells.length === 0) return;
+    const val = selectedCells[0].querySelector('input').value.trim();
+    const isNumber = !isNaN(val);
+    const base = parseFloat(val);
+    selectedCells.forEach((td, i) => {
+      td.querySelector('input').value = isNumber ? base + i : val;
+    });
+  }
+
+  document.addEventListener('contextmenu', (e) => {
+    const td = e.target.closest('td');
+    if (td && td.querySelector('input')) {
+      e.preventDefault();
+      clearSelection();
+      td.classList.add('selected');
+      selectedCells = [td];
+
+      const menu = document.getElementById('contextMenu');
+      menu.style.top = `${e.clientY}px`;
+      menu.style.left = `${e.clientX}px`;
+      menu.classList.remove('hidden');
+
+      document.addEventListener('click', () => menu.classList.add('hidden'), { once: true });
+    }
+  });
+
+  function getData() {
+    return [...document.querySelectorAll('#csvTable tr')].map(tr =>
+      [...tr.querySelectorAll('td input')].map(input => input.value.trim())
+    );
+  }
+
+  function addRow() {
+    const table = document.getElementById('csvTable');
+    const cols = table.rows[0]?.cells.length || 3;
+    const tr = document.createElement('tr');
+    for (let i = 0; i < cols; i++) {
+      const td = document.createElement('td');
+      const input = document.createElement('input');
+      input.addEventListener('focus', e => handleCellFocus(e, td));
+      td.appendChild(input);
+      td.addEventListener('mousedown', e => startDrag(e, td, table.rows.length, i));
+      tr.appendChild(td);
+    }
+    table.appendChild(tr);
+  }
+
+  function addColumn() {
+    const rows = document.querySelectorAll('#csvTable tr');
+    rows.forEach((tr, r) => {
+      const td = document.createElement('td');
+      const input = document.createElement('input');
+      input.addEventListener('focus', e => handleCellFocus(e, td));
+      td.appendChild(input);
+      td.addEventListener('mousedown', e => startDrag(e, td, r, tr.children.length));
+      tr.appendChild(td);
+    });
+  }
+
+  async function saveCSV() {
+    const rows = getData().filter(row => row.some(cell => cell !== ''));
+    const status = document.getElementById('status');
+    const res = await fetch('/edit_csv', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rows })
+    });
+    const result = await res.json();
+    status.textContent = result.status ? '✅ Saved successfully.' : `❌ ${result.error}`;
+    status.className = result.status ? 'text-green-400' : 'text-red-400';
+    status.classList.remove('fade-out'); // Reset in case it's still fading
+
+    if (result.status) {
+      setTimeout(() => {
+        status.classList.add('fade-out');
+      }, 2000); // Start fading after 2 seconds
+
+      setTimeout(() => {
+        status.textContent = '';
+        status.classList.remove('fade-out');
+      }, 3000); // Fully hide after fade completes
+    }
+
+  }
+
+  window.addEventListener('DOMContentLoaded', async () => {
+    try {
+      const res = await fetch('/get_csv');
+      const text = await res.text();
+      const delimiter = detectDelimiter(text);
+      const data = parseCSV(text, delimiter);
+      createTable(data);
+    } catch (err) {
+      console.error('Failed to load CSV:', err);
+      document.getElementById('status').textContent = '❌ Failed to load CSV file.';
+    }
+  });
+
+  window.addEventListener('keydown', e => {
+    if (e.ctrlKey && e.key === 'z') {
+      if (undoStack.length) {
+        redoStack.push(getData());
+        createTable(undoStack.pop());
+      }
+    }
+    if (e.ctrlKey && e.key === 'y') {
+      if (redoStack.length) {
+        undoStack.push(getData());
+        createTable(redoStack.pop());
+      }
+    }
+  });
+</script>
+</body>
+</html>
