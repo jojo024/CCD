@@ -1,13 +1,15 @@
 import logging
 from controllers import panasonic_controller
+from controllers.sony_controller import SonyController
+from controllers.blackmagic_controller import BlackmagicController
 from app.cameras import get_driver
 
 logger = logging.getLogger("uvicorn")
 
 _controller_map = {
     "panasonic": panasonic_controller,
-    # "sony": sony_controller,
-    # "blackmagic": blackmagic_controller,
+    "sony": SonyController(),
+    "blackmagic": BlackmagicController(),
 }
 
 
