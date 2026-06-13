@@ -71,6 +71,7 @@
       <input type="file" id="csvUpload" accept=".csv" style="display:none"/>
     </label>
     <button class="btn btn-neutral" onclick="window.location.href='/get_csv'" title="Download current inventory as CSV">↓ Export CSV</button>
+    <button class="btn btn-ghost btn-sm" onclick="renumberAll()" title="Reassign camera numbers 1, 2, 3… ordered by location">⟳ Renumber</button>
     <div style="flex:1"></div>
     <div style="position:relative;">
       <input id="searchInput" type="text" placeholder="Search…" oninput="filterTable()"
@@ -211,14 +212,29 @@
     } catch(e) { toast('Save failed: ' + e.message, true); }
   }
 
+  async function renumberAll() {
+    if (!confirm('Renumber all cameras 1, 2, 3… ordered by location then current number?\nThis updates the number field in the database.')) return;
+    try {
+      const r = await fetch('/api/cameras/renumber', {method:'POST'});
+      const d = await r.json();
+      toast(`Renumbered ${d.total} cameras starting from 1`);
+      await loadCameras();
+    } catch(e) { toast('Renumber failed: ' + e.message, true); }
+  }
+
+  function nextNumber() {
+    if (!cameras.length) return '1';
+    const nums = cameras.map(c => parseInt(c.number)).filter(n => !isNaN(n));
+    return nums.length ? String(Math.max(...nums) + 1) : '1';
+  }
+
   function startAddRow() {
-    // Remove any existing add row
     document.getElementById('addRow')?.remove();
     const tr = document.createElement('tr');
     tr.id = 'addRow';
     tr.className = 'add-row';
     tr.innerHTML = `
-      <td><input class="cell-input" style="width:60px" placeholder="Num" id="a_number"/></td>
+      <td><input class="cell-input" style="width:60px" value="${nextNumber()}" id="a_number"/></td>
       <td><input class="cell-input" placeholder="Name" id="a_name"/></td>
       <td><input class="cell-input" placeholder="IP or hostname *" id="a_ip"/></td>
       <td><input class="cell-input" placeholder="Location *" id="a_location"/></td>

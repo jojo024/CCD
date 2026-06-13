@@ -20,6 +20,7 @@ from pathlib import Path
 import aiofiles
 import requests
 from requests.auth import HTTPDigestAuth
+from sqlalchemy import cast, Integer
 from sqlmodel import Session, select
 
 from app.config import CSV_FILE, BASE_DIR
@@ -97,7 +98,9 @@ def export_db_to_csv() -> str:
     writer = csv.writer(buf)
     writer.writerow(["CAM NUMBER", "IP", "Cam Type", "LOCATION", "Status", "Colour", "URL", "CAM SERVER config", "NAME"])
     with get_session() as session:
-        cameras = session.exec(select(Camera).order_by(Camera.location, Camera.number)).all()
+        cameras = session.exec(
+            select(Camera).order_by(Camera.location, cast(Camera.number, Integer))
+        ).all()
         for cam in cameras:
             writer.writerow([
                 cam.number, cam.ip, cam.model_hint, cam.location,
@@ -116,7 +119,8 @@ def load_from_db() -> None:
     try:
         with get_session() as session:
             cameras = session.exec(
-                select(Camera).where(Camera.active == True).order_by(Camera.location, Camera.number)
+                select(Camera).where(Camera.active == True)
+                .order_by(Camera.location, cast(Camera.number, Integer))
             ).all()
             for cam in cameras:
                 new_map.setdefault(cam.location, []).append({

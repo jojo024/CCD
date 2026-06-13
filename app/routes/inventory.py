@@ -4,6 +4,7 @@ import csv as csv_lib
 from fastapi import APIRouter, HTTPException, UploadFile, File
 from fastapi.responses import FileResponse, Response, JSONResponse
 from pydantic import BaseModel
+from sqlalchemy import cast, Integer
 from sqlmodel import select
 
 from app.config import STATIC_DIR
@@ -13,6 +14,7 @@ from app.services.inventory import import_csv_to_db, load_from_db, export_db_to_
 from app.services.status import update_models
 
 router = APIRouter()
+
 
 
 # ────────────────────────────────────────────────────────────────────────────
@@ -35,7 +37,9 @@ class CameraPayload(BaseModel):
 @router.get("/api/cameras")
 def list_cameras():
     with get_session() as session:
-        cameras = session.exec(select(Camera).order_by(Camera.location, Camera.number)).all()
+        cameras = session.exec(
+            select(Camera).order_by(Camera.location, cast(Camera.number, Integer))
+        ).all()
         return [
             {
                 "id": c.id, "ip": c.ip, "number": c.number, "name": c.name,
@@ -87,6 +91,21 @@ def delete_camera(camera_id: int):
         session.commit()
         load_from_db()
         return {"status": "deleted"}
+
+
+@router.post("/api/cameras/renumber")
+def renumber_cameras():
+    """Assign sequential numbers 1, 2, 3… to all cameras ordered by location then current number."""
+    with get_session() as session:
+        cameras = session.exec(
+            select(Camera).order_by(Camera.location, cast(Camera.number, Integer))
+        ).all()
+        for i, cam in enumerate(cameras, start=1):
+            cam.number = str(i)
+            session.add(cam)
+        session.commit()
+    load_from_db()
+    return {"status": "renumbered", "total": len(cameras)}
 
 
 # ────────────────────────────────────────────────────────────────────────────
