@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>CCD — Discovery</title>
+  <script>(function(){ if (localStorage.getItem('darkMode') === 'false') document.documentElement.classList.add('light'); })();</script>
+  <link rel="stylesheet" href="/static/css/tokens.css"/>
+  <link rel="stylesheet" href="/static/css/app.css"/>
+  <script type="module">
+    import { setupDarkMode, toggleDarkMode } from '/static/theme.js';
+    setupDarkMode();
+    window.toggleDarkMode = toggleDarkMode;
+  </script>
+</head>
+<body>
+
+<nav class="ccd-nav">
+  <a href="/" class="nav-brand"><span class="nav-brand-dot"></span>CCD</a>
+  <div class="nav-links">
+    <a href="/" class="nav-link">Dashboard</a>
+    <a href="/heatmap" class="nav-link">Heatmap</a>
+    <a href="/camera_settings" class="nav-link">Settings</a>
+    <a href="/edit_csv" class="nav-link">Inventory</a>
+    <a href="/static/scene_settings.html" class="nav-link">Scenes</a>
+    <a href="/discovery" class="nav-link active">Discovery</a>
+  </div>
+  <div class="nav-actions">
+    <button class="nav-icon-btn" onclick="toggleDarkMode()" title="Toggle theme">🌙</button>
+  </div>
+</nav>
+
+<div class="ccd-page" style="max-width:900px;">
+
+  <!-- ── Discovery Settings ─────────────────────────────────────────── -->
+  <div class="ccd-card" style="margin-bottom:1.5rem;">
+    <div class="ccd-card-header" style="margin-bottom:1rem;">Discovery Configuration</div>
+
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem;">
+
+      <div>
+        <div style="font-size:0.75rem;color:var(--text-muted);margin-bottom:0.3rem;font-weight:500;">Technitium URL</div>
+        <input id="technitium_url" class="ccd-input" placeholder="http://192.168.1.1" style="width:100%;"/>
+      </div>
+      <div>
+        <div style="font-size:0.75rem;color:var(--text-muted);margin-bottom:0.3rem;font-weight:500;">API Token</div>
+        <input id="technitium_token" class="ccd-input" type="password" placeholder="api-token" style="width:100%;"/>
+      </div>
+      <div>
+        <div style="font-size:0.75rem;color:var(--text-muted);margin-bottom:0.3rem;font-weight:500;">DNS Zone</div>
+        <input id="technitium_zone" class="ccd-input" placeholder="ccd.local" style="width:100%;"/>
+      </div>
+      <div>
+        <div style="font-size:0.75rem;color:var(--text-muted);margin-bottom:0.3rem;font-weight:500;">mDNS Service Type</div>
+        <input id="mdns_service_type" class="ccd-input" value="_http._tcp.local." style="width:100%;"/>
+      </div>
+      <div style="grid-column:1/-1;">
+        <div style="font-size:0.75rem;color:var(--text-muted);margin-bottom:0.3rem;font-weight:500;">IP Ranges (comma-separated CIDRs — L3 fallback)</div>
+        <input id="ip_ranges" class="ccd-input" placeholder="192.168.10.0/24, 10.0.0.0/24" style="width:100%;"/>
+      </div>
+      <div style="display:flex;align-items:center;gap:0.5rem;">
+        <input type="checkbox" id="mdns_enabled" checked style="accent-color:var(--accent);"/>
+        <label for="mdns_enabled" style="color:var(--text);font-size:0.875rem;">Enable mDNS scan</label>
+      </div>
+    </div>
+
+    <div style="display:flex;gap:0.75rem;margin-top:1.25rem;">
+      <button class="btn btn-primary" onclick="saveSettings()">Save Settings</button>
+      <span id="saveMsg" style="color:var(--success);font-size:0.875rem;align-self:center;"></span>
+    </div>
+  </div>
+
+  <!-- ── Scan ───────────────────────────────────────────────────────── -->
+  <div class="ccd-card" style="margin-bottom:1.5rem;">
+    <div class="ccd-card-header" style="margin-bottom:0.75rem;">Run Discovery Scan</div>
+    <p style="color:var(--text-muted);font-size:0.875rem;margin-bottom:1rem;">
+      Runs all enabled strategies (mDNS → DHCP leases → IP ranges). Cameras already
+      in inventory are skipped. Results appear in the queue below.
+    </p>
+    <div style="display:flex;align-items:center;gap:1rem;">
+      <button class="btn btn-primary" onclick="runScan()" id="scanBtn">Run Scan</button>
+      <span id="scanStatus" style="font-size:0.875rem;color:var(--text-muted);"></span>
+    </div>
+  </div>
+
+  <!-- ── Pending Queue ──────────────────────────────────────────────── -->
+  <div class="ccd-card">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:1rem;">
+      <div class="ccd-card-header">Pending Candidates</div>
+      <button class="btn btn-ghost btn-sm" onclick="loadPending()">Refresh</button>
+    </div>
+    <div id="pendingList"><span style="color:var(--text-muted);font-size:0.875rem;">No candidates.</span></div>
+  </div>
+
+</div>
+
+<!-- Approve modal -->
+<div id="approveModal" class="ccd-modal-overlay" style="display:none;" onclick="if(event.target===this)closeModal()">
+  <div class="ccd-modal" style="max-width:520px;width:100%;">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem;">
+      <span style="font-weight:600;font-size:0.95rem;">Approve Camera</span>
+      <button onclick="closeModal()" style="background:none;border:none;color:var(--text-muted);font-size:1.1rem;cursor:pointer;padding:0.2rem 0.4rem;">✕</button>
+    </div>
+    <div style="display:grid;gap:0.75rem;">
+      <input type="hidden" id="modal_ip"/>
+      <div>
+        <div style="font-size:0.75rem;color:var(--text-muted);margin-bottom:0.3rem;font-weight:500;">IP</div>
+        <input id="modal_ip_display" class="ccd-input" disabled style="width:100%;"/>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.75rem;">
+        <div>
+          <div style="font-size:0.75rem;color:var(--text-muted);margin-bottom:0.3rem;font-weight:500;">Camera Number</div>
+          <input id="modal_number" class="ccd-input" placeholder="e.g. 101" style="width:100%;"/>
+        </div>
+        <div>
+          <div style="font-size:0.75rem;color:var(--text-muted);margin-bottom:0.3rem;font-weight:500;">Camera Type</div>
+          <select id="modal_type" class="ccd-input" style="width:100%;">
+            <option value="panasonic">Panasonic</option>
+            <option value="sony">Sony FR7</option>
+            <option value="blackmagic">Blackmagic</option>
+          </select>
+        </div>
+      </div>
+      <div>
+        <div style="font-size:0.75rem;color:var(--text-muted);margin-bottom:0.3rem;font-weight:500;">Name</div>
+        <input id="modal_name" class="ccd-input" placeholder="Camera name" style="width:100%;"/>
+      </div>
+      <div>
+        <div style="font-size:0.75rem;color:var(--text-muted);margin-bottom:0.3rem;font-weight:500;">Location</div>
+        <input id="modal_location" class="ccd-input" placeholder="Location group" style="width:100%;"/>
+      </div>
+      <div style="border-top:1px solid var(--border);padding-top:0.75rem;">
+        <div style="display:flex;align-items:center;gap:0.5rem;margin-bottom:0.5rem;">
+          <input type="checkbox" id="modal_write_dns" style="accent-color:var(--accent);"/>
+          <label for="modal_write_dns" style="color:var(--text);font-size:0.875rem;">Write DNS A record via Technitium</label>
+        </div>
+        <div id="dnsNameRow" style="display:none;">
+          <div style="font-size:0.75rem;color:var(--text-muted);margin-bottom:0.3rem;font-weight:500;">DNS Hostname (without zone suffix)</div>
+          <input id="modal_dns_name" class="ccd-input" placeholder="cam-101" style="width:100%;"/>
+        </div>
+      </div>
+      <div style="display:flex;gap:0.75rem;margin-top:0.25rem;">
+        <button class="btn btn-primary" onclick="submitApprove()">Approve & Add</button>
+        <button class="btn btn-neutral" onclick="closeModal()">Cancel</button>
+        <span id="approveMsg" style="color:var(--danger);font-size:0.875rem;align-self:center;"></span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  // ── Dark mode
+  function toggleDarkMode() {
+    const light = document.documentElement.classList.toggle('light');
+    localStorage.setItem('darkMode', light ? 'false' : 'true');
+  }
+
+  // ── Settings
+  async function loadSettings() {
+    const r = await fetch('/api/discovery/settings');
+    if (!r.ok) return;
+    const d = await r.json();
+    document.getElementById('technitium_url').value = d.technitium_url || '';
+    document.getElementById('technitium_token').value = d.technitium_token || '';
+    document.getElementById('technitium_zone').value = d.technitium_zone || '';
+    document.getElementById('mdns_service_type').value = d.mdns_service_type || '_http._tcp.local.';
+    document.getElementById('ip_ranges').value = d.ip_ranges || '';
+    document.getElementById('mdns_enabled').checked = (d.mdns_enabled || 'true') !== 'false';
+  }
+
+  async function saveSettings() {
+    const body = {
+      technitium_url: document.getElementById('technitium_url').value.trim(),
+      technitium_token: document.getElementById('technitium_token').value.trim(),
+      technitium_zone: document.getElementById('technitium_zone').value.trim(),
+      mdns_service_type: document.getElementById('mdns_service_type').value.trim(),
+      ip_ranges: document.getElementById('ip_ranges').value.trim(),
+      mdns_enabled: document.getElementById('mdns_enabled').checked ? 'true' : 'false',
+    };
+    const r = await fetch('/api/discovery/settings', {
+      method: 'PUT',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(body),
+    });
+    const msg = document.getElementById('saveMsg');
+    if (r.ok) {
+      msg.textContent = 'Saved.';
+      msg.style.color = 'var(--success)';
+    } else {
+      msg.textContent = 'Save failed.';
+      msg.style.color = 'var(--danger)';
+    }
+    setTimeout(() => { msg.textContent = ''; }, 2500);
+  }
+
+  // ── Scan
+  async function runScan() {
+    const btn = document.getElementById('scanBtn');
+    const status = document.getElementById('scanStatus');
+    btn.disabled = true;
+    btn.textContent = 'Scanning…';
+    status.textContent = 'Running all discovery strategies…';
+    status.style.color = 'var(--accent-2)';
+    try {
+      const r = await fetch('/api/discovery/scan', {method: 'POST'});
+      const d = await r.json();
+      if (r.ok) {
+        status.textContent = `Found ${d.found} new candidate(s).`;
+        status.style.color = d.found > 0 ? 'var(--success)' : 'var(--text-muted)';
+        await loadPending();
+      } else {
+        status.textContent = d.detail || 'Scan failed.';
+        status.style.color = 'var(--danger)';
+      }
+    } catch (e) {
+      status.textContent = 'Scan error: ' + e;
+      status.style.color = 'var(--danger)';
+    }
+    btn.disabled = false;
+    btn.textContent = 'Run Scan';
+  }
+
+  // ── Pending list
+  async function loadPending() {
+    const r = await fetch('/api/discovery/pending');
+    const list = document.getElementById('pendingList');
+    if (!r.ok) { list.innerHTML = '<span style="color:var(--danger)">Failed to load.</span>'; return; }
+    const items = await r.json();
+    if (!items.length) {
+      list.innerHTML = '<span style="color:var(--text-muted);font-size:0.875rem;">No pending candidates.</span>';
+      return;
+    }
+    list.innerHTML = `
+      <table style="width:100%;border-collapse:collapse;font-size:0.875rem;">
+        <thead>
+          <tr style="color:var(--text-muted);text-align:left;border-bottom:1px solid var(--border);">
+            <th style="padding:0.4rem 0.6rem;">IP</th>
+            <th style="padding:0.4rem 0.6rem;">Hostname</th>
+            <th style="padding:0.4rem 0.6rem;">Detected Type</th>
+            <th style="padding:0.4rem 0.6rem;">Discovered</th>
+            <th style="padding:0.4rem 0.6rem;"></th>
+          </tr>
+        </thead>
+        <tbody>
+          ${items.map(c => `
+            <tr style="border-bottom:1px solid var(--border-dim);">
+              <td style="padding:0.5rem 0.6rem;font-family:monospace;">${c.ip}</td>
+              <td style="padding:0.5rem 0.6rem;color:var(--text-muted);">${c.hostname || '—'}</td>
+              <td style="padding:0.5rem 0.6rem;">
+                <span style="background:var(--surface-3);padding:0.15rem 0.5rem;border-radius:4px;font-size:0.8rem;">
+                  ${c.camera_type}
+                </span>
+              </td>
+              <td style="padding:0.5rem 0.6rem;color:var(--text-muted);">${timeAgo(c.discovered_at)}</td>
+              <td style="padding:0.5rem 0.6rem;display:flex;gap:0.5rem;">
+                <button class="btn btn-primary btn-sm" onclick="openApprove(${JSON.stringify(c)})">Approve</button>
+                <button class="btn btn-danger btn-sm" onclick="dismiss('${c.ip}')">Dismiss</button>
+              </td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>`;
+  }
+
+  function timeAgo(ts) {
+    const secs = Math.round(Date.now() / 1000 - ts);
+    if (secs < 60) return `${secs}s ago`;
+    if (secs < 3600) return `${Math.round(secs/60)}m ago`;
+    return `${Math.round(secs/3600)}h ago`;
+  }
+
+  async function dismiss(ip) {
+    const r = await fetch('/api/discovery/dismiss', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ip}),
+    });
+    if (r.ok) loadPending();
+  }
+
+  // ── Approve modal
+  function openApprove(candidate) {
+    document.getElementById('modal_ip').value = candidate.ip;
+    document.getElementById('modal_ip_display').value = candidate.ip;
+    document.getElementById('modal_type').value = candidate.camera_type || 'panasonic';
+    document.getElementById('modal_name').value = candidate.hostname || '';
+    document.getElementById('modal_number').value = '';
+    document.getElementById('modal_location').value = '';
+    document.getElementById('modal_write_dns').checked = false;
+    document.getElementById('dnsNameRow').style.display = 'none';
+    document.getElementById('modal_dns_name').value = '';
+    document.getElementById('approveMsg').textContent = '';
+    document.getElementById('approveModal').style.display = 'flex';
+  }
+
+  function closeModal() {
+    document.getElementById('approveModal').style.display = 'none';
+  }
+
+  document.getElementById('modal_write_dns').addEventListener('change', function() {
+    document.getElementById('dnsNameRow').style.display = this.checked ? 'block' : 'none';
+  });
+
+  async function submitApprove() {
+    const ip = document.getElementById('modal_ip').value;
+    const body = {
+      ip,
+      number: document.getElementById('modal_number').value.trim(),
+      name: document.getElementById('modal_name').value.trim(),
+      location: document.getElementById('modal_location').value.trim(),
+      camera_type: document.getElementById('modal_type').value,
+      write_dns: document.getElementById('modal_write_dns').checked,
+      dns_name: document.getElementById('modal_dns_name').value.trim(),
+    };
+    const msg = document.getElementById('approveMsg');
+    const r = await fetch('/api/discovery/approve', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(body),
+    });
+    const d = await r.json();
+    if (r.ok) {
+      closeModal();
+      loadPending();
+    } else {
+      msg.textContent = d.detail || 'Approve failed.';
+    }
+  }
+
+  // ── Init
+  loadSettings();
+  loadPending();
+</script>
+</body>
+</html>

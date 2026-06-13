@@ -154,6 +154,128 @@ class BlackmagicDriver(CameraDriver):
         logger.info(f"BlackmagicDriver.sync_time({ip}): not supported in REST v1")
         return False
 
+    # --------------------------------------------------- get_extended_info
+
+    async def get_extended_info(self, ip: str) -> dict:
+        """
+        Aggregate extended BMD REST v1 data in a single call:
+          - transport mode and recording state
+          - active media drive remaining record time
+          - lens iris, zoom, focus
+
+        All sub-requests are fire-and-forget: missing endpoints return partial data.
+        """
+        result: dict = {
+            "recording": False,
+            "transport_mode": "",
+            "drive_remaining": None,   # seconds, or None if unavailable
+            "iris_normalised": None,
+            "iris_stop": None,
+            "zoom_normalised": None,
+            "zoom_focal_length": None,
+            "focus_normalised": None,
+        }
+        headers = self._auth_headers()
+
+        async with aiohttp.ClientSession() as session:
+            # Transport state + recording flag
+            try:
+                async with session.get(
+                    f"http://{ip}/control/api/v1/transports/0",
+                    headers=headers,
+                    timeout=aiohttp.ClientTimeout(total=2),
+                ) as r:
+                    if r.status == 200:
+                        d = await r.json(content_type=None)
+                        result["transport_mode"] = d.get("mode", "")
+            except Exception:
+                pass
+
+            try:
+                async with session.get(
+                    f"http://{ip}/control/api/v1/transports/0/record",
+                    headers=headers,
+                    timeout=aiohttp.ClientTimeout(total=2),
+                ) as r:
+                    if r.status == 200:
+                        d = await r.json(content_type=None)
+                        result["recording"] = bool(d.get("recording", False))
+            except Exception:
+                pass
+
+            # Media / drive remaining time
+            try:
+                async with session.get(
+                    f"http://{ip}/control/api/v1/media/workingset",
+                    headers=headers,
+                    timeout=aiohttp.ClientTimeout(total=2),
+                ) as r:
+                    if r.status == 200:
+                        d = await r.json(content_type=None)
+                        for slot in d.get("workingset", []):
+                            active = slot.get("activeDisk", {})
+                            remaining = active.get("remainingRecordTime", {})
+                            # remainingRecordTime is an object with frameRate/duration/timecode
+                            secs = remaining.get("totalSeconds")
+                            if secs is not None:
+                                result["drive_remaining"] = int(secs)
+                                break
+                            # Fallback: parse HH:MM:SS timecode
+                            tc = remaining.get("timecode", "")
+                            if tc:
+                                parts = tc.split(":")
+                                if len(parts) >= 3:
+                                    try:
+                                        result["drive_remaining"] = (
+                                            int(parts[0]) * 3600
+                                            + int(parts[1]) * 60
+                                            + int(parts[2])
+                                        )
+                                    except ValueError:
+                                        pass
+                                break
+            except Exception:
+                pass
+
+            # Lens data
+            try:
+                async with session.get(
+                    f"http://{ip}/control/api/v1/lens",
+                    headers=headers,
+                    timeout=aiohttp.ClientTimeout(total=2),
+                ) as r:
+                    if r.status == 200:
+                        d = await r.json(content_type=None)
+                        iris = d.get("iris", {})
+                        zoom = d.get("zoom", {})
+                        focus = d.get("focus", {})
+                        result["iris_normalised"] = iris.get("normalised")
+                        result["iris_stop"] = iris.get("apertureStop")
+                        result["zoom_normalised"] = zoom.get("normalised")
+                        result["zoom_focal_length"] = zoom.get("focalLength")
+                        result["focus_normalised"] = focus.get("normalised")
+            except Exception:
+                pass
+
+        return result
+
+    # ------------------------------------------------------- set_recording
+
+    async def set_recording(self, ip: str, recording: bool) -> bool:
+        """Start (recording=True) or stop (recording=False) recording via REST v1."""
+        try:
+            async with aiohttp.ClientSession() as session:
+                async with session.put(
+                    f"http://{ip}/control/api/v1/transports/0/record",
+                    json={"recording": recording},
+                    headers=self._auth_headers(),
+                    timeout=aiohttp.ClientTimeout(total=3),
+                ) as r:
+                    return r.status in (200, 204)
+        except Exception as e:
+            logger.warning(f"BlackmagicDriver.set_recording({ip}, {recording}): {e}")
+            return False
+
     # ------------------------------------------------------------ helpers
 
     def _auth_headers(self) -> dict:

@@ -2,6 +2,12 @@ from typing import Optional
 from sqlmodel import Field, SQLModel
 
 
+class AppSetting(SQLModel, table=True):
+    """Key-value store for application settings (Technitium, discovery, etc.)."""
+    key: str = Field(primary_key=True)
+    value: str = ""
+
+
 # Maps raw 'Cam Type' CSV values to driver keys used in app/cameras/__init__.py
 CAM_TYPE_TO_DRIVER: dict[str, str] = {
     "150": "panasonic",   # AW-UE150

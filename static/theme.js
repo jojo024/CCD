@@ -14,6 +14,7 @@ export function setupDarkMode(iconId = "darkModeIcon") {
   document.documentElement.classList.toggle("dark", isDark);
   const icon = document.getElementById(iconId);
   if (icon) icon.textContent = isDark ? "🌙" : "☀️";
+  document.body.classList.add("ready");
 }
 
 export function toggleDarkMode(iconId = "darkModeIcon") {

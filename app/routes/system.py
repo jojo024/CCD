@@ -20,6 +20,11 @@ async def serve_camera_settings():
     return FileResponse(os.path.join(STATIC_DIR, "settings.html"))
 
 
+@router.get("/discovery")
+async def serve_discovery():
+    return FileResponse(os.path.join(STATIC_DIR, "discovery.html"))
+
+
 @router.post("/sync_time")
 async def sync_time(data: dict):
     username = data.get("username")

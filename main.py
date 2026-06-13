@@ -17,6 +17,8 @@ from app.log import logger
 from app.services.inventory import import_csv_to_db, load_from_db
 from app.services.status import periodic_status_update
 from app.routes import auth, cameras, inventory, scenes, system
+from app.routes import discovery as discovery_router
+from app.routes import bmd as bmd_router
 
 
 @asynccontextmanager
@@ -56,6 +58,8 @@ app.include_router(cameras.router)
 app.include_router(inventory.router)
 app.include_router(scenes.router)
 app.include_router(system.router)
+app.include_router(discovery_router.router)
+app.include_router(bmd_router.router)
 
 
 @app.exception_handler(WebSocketDisconnect)
@@ -64,4 +68,4 @@ async def _ws_disconnect(_request: Request, _exc: WebSocketDisconnect):
 
 
 if __name__ == "__main__":
-    uvicorn.run("main:app", host="127.0.0.1", port=5000, reload=True)
+    uvicorn.run("main:app", host="127.0.0.1", port=5000, reload=False)
