@@ -79,6 +79,7 @@ results = await asyncio.gather(*[
 | 2026-06-12 | `main.py` was a 1100-line monolith with no separation of concerns | commit `662379e` (refactored into `app/` package) |
 | 2026-06-12 | CSV-only inventory — no schema, no types, concurrent write races | commit `2a1e2d0` (replaced with SQLite via SQLModel) |
 | 2026-06-12 | Model-specific protocol logic (`sync_time`, `get_info`, `ping`) scattered in routes and services | commit `2a1e2d0` (consolidated into per-driver classes) |
+| 2026-06-13 | SW-P08 / Ember+ / TSL not implemented | commit `df4a1d2` + `latest` (full routing + tally stack) |
 | 2026-06-13 | `ccd.db` not persisted across Docker container rebuilds — inventory survived but cached fields were cleared | commit `5b0a502` (added `./ccd.db:/app/ccd.db` volume) |
 | 2026-06-13 | `body { opacity: 0 }` in `app.css` had no trigger — `setupDarkMode()` never called `body.classList.add("ready")` so all pages were invisible | commit `637e966` (fixed in `theme.js`) |
 | 2026-06-13 | `uvicorn reload=True` crashed on Python 3.13 / Windows due to WMI bug in reloader subprocess | commit `637e966` (changed to `reload=False`) |

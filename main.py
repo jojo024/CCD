@@ -18,6 +18,7 @@ from app.services.inventory import import_csv_to_db, load_from_db
 from app.services.status import periodic_status_update
 from app.services import swp08 as swp08_svc
 from app.services import emberplus as emberplus_svc
+from app.services import tsl as tsl_svc
 from app.routes import auth, cameras, inventory, scenes, system, discovery, bmd, routing
 
 
@@ -41,12 +42,12 @@ async def lifespan(app: FastAPI):
     # ── Routing protocols (start only when configured) ───────────────────────
     from sqlmodel import select as sql_select
     from app.db_models import AppSetting
-    from app.routes.routing import _rebuild_source_map
+    from app.routes.routing import _rebuild_maps
     import json as _json
 
     with get_session() as _s:
         _settings = {r.key: r.value for r in _s.exec(sql_select(AppSetting)).all()}
-    _rebuild_source_map(_settings)
+    _rebuild_maps(_settings)
 
     if _settings.get("swp08_enabled", "").lower() == "true":
         _host = _settings.get("swp08_host", "")
@@ -62,6 +63,13 @@ async def lifespan(app: FastAPI):
         if _host:
             asyncio.create_task(emberplus_svc.run(_host, _port, _path))
             logger.info(f"Ember+ task started → {_host}:{_port}")
+
+    if _settings.get("tsl_enabled", "").lower() == "true":
+        _port    = int(_settings.get("tsl_port",    "8900"))
+        _pgm_bit = int(_settings.get("tsl_pgm_bit", "1"))
+        _pvw_bit = int(_settings.get("tsl_pvw_bit", "0"))
+        asyncio.create_task(tsl_svc.run(_port, _pgm_bit, _pvw_bit))
+        logger.info(f"TSL task started on UDP :{_port}")
 
     yield
 

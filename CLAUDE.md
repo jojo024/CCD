@@ -58,16 +58,24 @@ app/services/
   inventory.py         CSV↔DB sync, location_map population
   technitium.py        Technitium DNS REST client (DHCP leases, A record write/delete)
   discovery.py         3-strategy scanner (mDNS / DHCP / CIDR) + pending queue
+  swp08.py             SW-P08 asyncio TCP client (DLE framing, take, interrogate, auto-reconnect)
+  emberplus.py         Ember+ bridge — manages Node.js subprocess (bridge/emberplus_bridge.js)
+  tsl.py               TSL UMD v3.1 + v5.0 UDP tally receiver
 app/routes/
   auth.py              POST /login, /logout
   cameras.py           camera control, status, WebSocket endpoints
   scenes.py            scene apply / send / copy / upload
   inventory.py         CSV upload/download, in-browser edit, CRUD API
-  system.py            time sync, format change, log management
+  system.py            time sync, format change, log management, page serving
   discovery.py         /api/discovery/* (settings, scan, pending, approve, dismiss)
   bmd.py               /api/bmd/{ip}/extended, /api/bmd/{ip}/record
+  routing.py           /api/routing/* (status, settings, take, interrogate, tally)
+bridge/
+  emberplus_bridge.js  Node.js Ember+ client (node-emberplus); JSON IPC with Python
+  package.json         node-emberplus ^2.6.0 dependency
 static/
   discovery.html       discovery config + pending approval UI
+  routing.html         routing protocol config + live crosspoint + tally status
   index.html           main dashboard
   settings.html        format / time sync / scene settings
   edit.html            in-browser camera inventory editor
@@ -78,6 +86,15 @@ static/
 ### Real-time Updates
 - `/ws/status` — broadcasts camera health, latency, model every 10 s
 - `/ws/logs` — streams log lines; `log_event()` / `log_error()` auto-broadcast
+
+### Routing Protocols
+Three protocols for interfacing with routing matrices and tally systems, all started conditionally in the lifespan based on `AppSetting` flags:
+
+- **SW-P08** — asyncio TCP, DLE-framed binary. `swp08_enabled=true` + `swp08_host`. Sends take commands and receives unsolicited crosspoint updates.
+- **Ember+** — Node.js subprocess (`bridge/`). `emberplus_enabled=true` + `emberplus_host`. Run `npm install` in `bridge/` once. Auto-discovers matrix node or follows `emberplus_path`.
+- **TSL UMD** — UDP tally receiver, v3.1 (18-byte) and v5.0 (variable). `tsl_enabled=true` + `tsl_port` (default 8900). Updates `state.tally_state` per camera IP via `tally_address_map`.
+
+Configure all three via `PUT /api/routing/settings`. See `/routing` page for live crosspoint and tally status.
 
 ### Known Issues
 See [docs/known-issues.md](docs/known-issues.md). Most critical: several routes still use blocking `requests` calls inside async handlers — wrapping in `asyncio.to_thread()` is tracked there.

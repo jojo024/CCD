@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>CCD — Routing</title>
+  <script>(function(){ if (localStorage.getItem('darkMode') === 'false') document.documentElement.classList.add('light'); })();</script>
+  <link rel="stylesheet" href="/static/css/tokens.css"/>
+  <link rel="stylesheet" href="/static/css/app.css"/>
+  <script type="module">
+    import { setupDarkMode, toggleDarkMode } from '/static/theme.js';
+    setupDarkMode();
+    window.toggleDarkMode = toggleDarkMode;
+  </script>
+  <style>
+    .proto-card { background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:1.25rem; margin-bottom:1rem; }
+    .proto-title { font-size:0.8rem; font-weight:700; letter-spacing:0.08em; text-transform:uppercase; color:var(--text-muted); margin-bottom:0.875rem; display:flex; align-items:center; gap:0.6rem; }
+    .conn-dot { width:8px; height:8px; border-radius:50%; background:var(--text-dim); flex-shrink:0; }
+    .conn-dot.online  { background:var(--success); box-shadow:0 0 5px var(--success); }
+    .conn-dot.offline { background:var(--danger); }
+    .field-row { display:grid; grid-template-columns:1fr 1fr; gap:0.75rem; margin-bottom:0.75rem; }
+    .field-row.three { grid-template-columns:1fr 1fr 1fr; }
+    .field-label { font-size:0.72rem; color:var(--text-muted); margin-bottom:0.25rem; font-weight:500; }
+    .toggle-row { display:flex; align-items:center; gap:0.6rem; margin-bottom:0.875rem; }
+    .toggle-row label { font-size:0.875rem; color:var(--text); }
+    table.rt { width:100%; border-collapse:collapse; font-size:0.82rem; }
+    table.rt th { background:var(--surface-2); color:var(--text-muted); font-size:0.72rem; font-weight:600; text-transform:uppercase; letter-spacing:0.05em; padding:0.45rem 0.75rem; text-align:left; border-bottom:1px solid var(--border); }
+    table.rt td { padding:0.45rem 0.75rem; border-bottom:1px solid var(--border-dim); }
+    table.rt tr:last-child td { border-bottom:none; }
+    .tally-pgm { background:rgba(239,68,68,0.18); color:#f87171; padding:2px 8px; border-radius:4px; font-size:0.75rem; font-weight:700; }
+    .tally-pvw { background:rgba(34,197,94,0.15); color:#4ade80; padding:2px 8px; border-radius:4px; font-size:0.75rem; font-weight:700; }
+    .tally-off { color:var(--text-dim); font-size:0.75rem; }
+    .empty-msg { color:var(--text-muted); font-size:0.875rem; padding:0.75rem 0; }
+  </style>
+</head>
+<body>
+
+<nav class="ccd-nav">
+  <a href="/" class="nav-brand"><span class="nav-brand-dot"></span>CCD</a>
+  <div class="nav-links">
+    <a href="/" class="nav-link">Dashboard</a>
+    <a href="/heatmap" class="nav-link">Heatmap</a>
+    <a href="/camera_settings" class="nav-link">Settings</a>
+    <a href="/edit_csv" class="nav-link">Inventory</a>
+    <a href="/static/scene_settings.html" class="nav-link">Scenes</a>
+    <a href="/discovery" class="nav-link">Discovery</a>
+    <a href="/routing" class="nav-link active">Routing</a>
+  </div>
+  <div class="nav-actions">
+    <button class="nav-icon-btn" onclick="toggleDarkMode()" title="Toggle theme">🌙</button>
+  </div>
+</nav>
+
+<div class="ccd-page" style="max-width:1100px;">
+
+  <!-- ── Connection status bar ─────────────────────────────────────────────── -->
+  <div style="display:flex;gap:0.75rem;flex-wrap:wrap;margin-bottom:1.25rem;">
+    <div class="stat-chip" id="chip-swp08">
+      <span class="stat-value" style="font-size:1rem;">SW-P08</span>
+      <span class="stat-label" id="label-swp08">—</span>
+    </div>
+    <div class="stat-chip" id="chip-ember">
+      <span class="stat-value" style="font-size:1rem;">Ember+</span>
+      <span class="stat-label" id="label-ember">—</span>
+    </div>
+    <div class="stat-chip" id="chip-tsl">
+      <span class="stat-value" style="font-size:1rem;">TSL</span>
+      <span class="stat-label" id="label-tsl">—</span>
+    </div>
+    <div style="flex:1"></div>
+    <button class="btn btn-ghost btn-sm" onclick="refreshAll()">↻ Refresh</button>
+  </div>
+
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem;">
+
+    <!-- LEFT COLUMN: configuration ─────────────────────────────────────────── -->
+    <div>
+
+      <!-- SW-P08 -->
+      <div class="proto-card">
+        <div class="proto-title"><span class="conn-dot" id="dot-swp08"></span>SW-P08</div>
+        <div class="toggle-row">
+          <input type="checkbox" id="swp08_enabled" style="accent-color:var(--accent);"/>
+          <label for="swp08_enabled">Enabled (takes effect on next restart)</label>
+        </div>
+        <div class="field-row">
+          <div>
+            <div class="field-label">Host / IP</div>
+            <input id="swp08_host" class="ccd-input" placeholder="192.168.x.x"/>
+          </div>
+          <div>
+            <div class="field-label">Port</div>
+            <input id="swp08_port" class="ccd-input" placeholder="2008" value="2008"/>
+          </div>
+        </div>
+        <div style="margin-bottom:0.75rem;">
+          <div class="field-label">Default Level</div>
+          <input id="swp08_level" class="ccd-input" placeholder="0" value="0" style="width:120px;"/>
+        </div>
+      </div>
+
+      <!-- Ember+ -->
+      <div class="proto-card">
+        <div class="proto-title"><span class="conn-dot" id="dot-ember"></span>Ember+</div>
+        <div class="toggle-row">
+          <input type="checkbox" id="emberplus_enabled" style="accent-color:var(--accent);"/>
+          <label for="emberplus_enabled">Enabled (takes effect on next restart)</label>
+        </div>
+        <div class="field-row">
+          <div>
+            <div class="field-label">Host / IP</div>
+            <input id="emberplus_host" class="ccd-input" placeholder="192.168.x.x"/>
+          </div>
+          <div>
+            <div class="field-label">Port</div>
+            <input id="emberplus_port" class="ccd-input" placeholder="9000" value="9000"/>
+          </div>
+        </div>
+        <div style="margin-bottom:0.75rem;">
+          <div class="field-label">Matrix node path (e.g. 1.2 — leave blank to auto-discover)</div>
+          <input id="emberplus_path" class="ccd-input" placeholder="1.1"/>
+        </div>
+      </div>
+
+      <!-- TSL -->
+      <div class="proto-card">
+        <div class="proto-title"><span class="conn-dot" id="dot-tsl"></span>TSL Tally (v3.1 / v5.0 UDP)</div>
+        <div class="toggle-row">
+          <input type="checkbox" id="tsl_enabled" style="accent-color:var(--accent);"/>
+          <label for="tsl_enabled">Enabled (takes effect on next restart)</label>
+        </div>
+        <div class="field-row three">
+          <div>
+            <div class="field-label">UDP Port</div>
+            <input id="tsl_port" class="ccd-input" placeholder="8900" value="8900"/>
+          </div>
+          <div>
+            <div class="field-label">PGM bit (0–3)</div>
+            <input id="tsl_pgm_bit" class="ccd-input" placeholder="1" value="1"/>
+          </div>
+          <div>
+            <div class="field-label">PVW bit (0–3)</div>
+            <input id="tsl_pvw_bit" class="ccd-input" placeholder="0" value="0"/>
+          </div>
+        </div>
+        <div style="font-size:0.75rem;color:var(--text-muted);">
+          Ross convention: PGM=bit1, PVW=bit0. Swap if your switcher differs.
+        </div>
+      </div>
+
+      <!-- Address maps -->
+      <div class="proto-card">
+        <div class="proto-title">Address Maps</div>
+        <div style="margin-bottom:0.875rem;">
+          <div class="field-label">Router source map — JSON: matrix source# → camera IP</div>
+          <textarea id="router_source_map" class="ccd-input" rows="4" style="font-family:monospace;font-size:0.8rem;resize:vertical;">{"1": "192.168.1.101"}</textarea>
+        </div>
+        <div>
+          <div class="field-label">TSL address map — JSON: tally address → camera IP (v5.0: use screen*1000+display)</div>
+          <textarea id="tally_address_map" class="ccd-input" rows="4" style="font-family:monospace;font-size:0.8rem;resize:vertical;">{"1": "192.168.1.101"}</textarea>
+        </div>
+      </div>
+
+      <div style="display:flex;gap:0.75rem;align-items:center;">
+        <button class="btn btn-primary" onclick="saveSettings()">Save Settings</button>
+        <span id="saveMsg" style="font-size:0.875rem;"></span>
+      </div>
+    </div>
+
+    <!-- RIGHT COLUMN: live status ───────────────────────────────────────────── -->
+    <div>
+
+      <!-- Manual take -->
+      <div class="proto-card" style="margin-bottom:1rem;">
+        <div class="proto-title">Manual Take</div>
+        <div class="field-row three" style="margin-bottom:0.75rem;">
+          <div>
+            <div class="field-label">Protocol</div>
+            <select id="take_proto" class="ccd-input">
+              <option value="swp08">SW-P08</option>
+              <option value="emberplus">Ember+</option>
+            </select>
+          </div>
+          <div>
+            <div class="field-label">Level</div>
+            <input id="take_level" class="ccd-input" value="0"/>
+          </div>
+          <div></div>
+        </div>
+        <div class="field-row" style="margin-bottom:0.75rem;">
+          <div>
+            <div class="field-label">Source</div>
+            <input id="take_source" class="ccd-input" placeholder="1"/>
+          </div>
+          <div>
+            <div class="field-label">Destination</div>
+            <input id="take_dest" class="ccd-input" placeholder="1"/>
+          </div>
+        </div>
+        <div style="display:flex;gap:0.75rem;align-items:center;">
+          <button class="btn btn-primary" onclick="doTake()">Take</button>
+          <button class="btn btn-ghost btn-sm" onclick="doInterrogate()">Interrogate dest (SW-P08)</button>
+          <span id="takeMsg" style="font-size:0.82rem;color:var(--text-muted);"></span>
+        </div>
+      </div>
+
+      <!-- Crosspoints -->
+      <div class="proto-card" style="margin-bottom:1rem;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.75rem;">
+          <div class="proto-title" style="margin-bottom:0;">Crosspoint State</div>
+          <button class="btn btn-ghost btn-sm" onclick="refreshAll()">↻</button>
+        </div>
+        <div id="xptTable"><div class="empty-msg">No crosspoints yet.</div></div>
+      </div>
+
+      <!-- Tally -->
+      <div class="proto-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.75rem;">
+          <div class="proto-title" style="margin-bottom:0;">Tally State (TSL)</div>
+          <button class="btn btn-danger btn-sm" onclick="clearTally()">Clear</button>
+        </div>
+        <div id="tallyTable"><div class="empty-msg">No tally data yet.</div></div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<script>
+// ── Settings ──────────────────────────────────────────────────────────────────
+async function loadSettings() {
+  const r = await fetch('/api/routing/settings');
+  if (!r.ok) return;
+  const d = await r.json();
+
+  document.getElementById('swp08_enabled').checked  = d.swp08_enabled === 'true';
+  document.getElementById('swp08_host').value        = d.swp08_host || '';
+  document.getElementById('swp08_port').value        = d.swp08_port || '2008';
+  document.getElementById('swp08_level').value       = d.swp08_level || '0';
+
+  document.getElementById('emberplus_enabled').checked = d.emberplus_enabled === 'true';
+  document.getElementById('emberplus_host').value       = d.emberplus_host || '';
+  document.getElementById('emberplus_port').value       = d.emberplus_port || '9000';
+  document.getElementById('emberplus_path').value       = d.emberplus_path || '';
+
+  document.getElementById('tsl_enabled').checked = d.tsl_enabled === 'true';
+  document.getElementById('tsl_port').value       = d.tsl_port || '8900';
+  document.getElementById('tsl_pgm_bit').value    = d.tsl_pgm_bit || '1';
+  document.getElementById('tsl_pvw_bit').value    = d.tsl_pvw_bit || '0';
+
+  document.getElementById('router_source_map').value = d.router_source_map || '{}';
+  document.getElementById('tally_address_map').value  = d.tally_address_map  || '{}';
+}
+
+async function saveSettings() {
+  const body = {
+    swp08_enabled:  document.getElementById('swp08_enabled').checked  ? 'true' : 'false',
+    swp08_host:     document.getElementById('swp08_host').value.trim(),
+    swp08_port:     document.getElementById('swp08_port').value.trim(),
+    swp08_level:    document.getElementById('swp08_level').value.trim(),
+    emberplus_enabled: document.getElementById('emberplus_enabled').checked ? 'true' : 'false',
+    emberplus_host:    document.getElementById('emberplus_host').value.trim(),
+    emberplus_port:    document.getElementById('emberplus_port').value.trim(),
+    emberplus_path:    document.getElementById('emberplus_path').value.trim(),
+    tsl_enabled:  document.getElementById('tsl_enabled').checked ? 'true' : 'false',
+    tsl_port:     document.getElementById('tsl_port').value.trim(),
+    tsl_pgm_bit:  document.getElementById('tsl_pgm_bit').value.trim(),
+    tsl_pvw_bit:  document.getElementById('tsl_pvw_bit').value.trim(),
+    router_source_map: document.getElementById('router_source_map').value.trim(),
+    tally_address_map:  document.getElementById('tally_address_map').value.trim(),
+  };
+  const msg = document.getElementById('saveMsg');
+  try {
+    const r = await fetch('/api/routing/settings', {
+      method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body)
+    });
+    msg.textContent = r.ok ? 'Saved. Restart app to apply protocol changes.' : 'Save failed.';
+    msg.style.color = r.ok ? 'var(--success)' : 'var(--danger)';
+  } catch(e) {
+    msg.textContent = 'Error: ' + e;
+    msg.style.color = 'var(--danger)';
+  }
+  setTimeout(() => { msg.textContent = ''; }, 4000);
+}
+
+// ── Status ────────────────────────────────────────────────────────────────────
+async function refreshStatus() {
+  const r = await fetch('/api/routing/status');
+  if (!r.ok) return;
+  const d = await r.json();
+
+  setConn('swp08',  d.connections.swp08);
+  setConn('ember',  d.connections.emberplus);
+  setConn('tsl',    d.connections.tsl);
+
+  // Crosspoints
+  const xpt = document.getElementById('xptTable');
+  const entries = Object.entries(d.crosspoints || {});
+  if (!entries.length) {
+    xpt.innerHTML = '<div class="empty-msg">No crosspoints yet.</div>';
+  } else {
+    xpt.innerHTML = `<table class="rt">
+      <thead><tr><th>Level / Dest</th><th>Source</th><th>Camera IP</th></tr></thead>
+      <tbody>${entries.map(([key, src]) => {
+        const cam = (d.source_map || {})[src] || '—';
+        return `<tr><td style="font-family:monospace;">${key}</td><td>${src}</td><td style="color:var(--accent-2)">${cam}</td></tr>`;
+      }).join('')}</tbody>
+    </table>`;
+  }
+}
+
+async function refreshTally() {
+  const r = await fetch('/api/routing/tally');
+  if (!r.ok) return;
+  const d = await r.json();
+  const el = document.getElementById('tallyTable');
+  const entries = Object.entries(d);
+  if (!entries.length) {
+    el.innerHTML = '<div class="empty-msg">No tally data yet.</div>';
+    return;
+  }
+  el.innerHTML = `<table class="rt">
+    <thead><tr><th>Camera / Address</th><th>State</th><th>Label</th></tr></thead>
+    <tbody>${entries.map(([ip, t]) => {
+      let badge = '';
+      if (t.pgm && t.pvw) badge = '<span class="tally-pgm">PGM</span> <span class="tally-pvw">PVW</span>';
+      else if (t.pgm) badge = '<span class="tally-pgm">PGM</span>';
+      else if (t.pvw) badge = '<span class="tally-pvw">PVW</span>';
+      else badge = '<span class="tally-off">off</span>';
+      return `<tr>
+        <td style="font-family:monospace;font-size:0.8rem;">${ip}</td>
+        <td>${badge}</td>
+        <td style="color:var(--text-muted);">${t.label || '—'}</td>
+      </tr>`;
+    }).join('')}</tbody>
+  </table>`;
+}
+
+function setConn(id, connected) {
+  const dot   = document.getElementById('dot-' + id);
+  const label = document.getElementById('label-' + id);
+  if (!dot || !label) return;
+  dot.className   = 'conn-dot ' + (connected ? 'online' : 'offline');
+  label.textContent = connected ? 'connected' : 'disconnected';
+}
+
+async function refreshAll() {
+  await Promise.all([refreshStatus(), refreshTally()]);
+}
+
+// ── Commands ──────────────────────────────────────────────────────────────────
+async function doTake() {
+  const msg = document.getElementById('takeMsg');
+  const body = {
+    protocol: document.getElementById('take_proto').value,
+    level:    parseInt(document.getElementById('take_level').value  || '0'),
+    source:   parseInt(document.getElementById('take_source').value || '0'),
+    dest:     parseInt(document.getElementById('take_dest').value   || '0'),
+  };
+  const r = await fetch('/api/routing/take', {
+    method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body)
+  });
+  const d = await r.json();
+  msg.textContent = r.ok ? `Take sent: ${body.protocol} src ${body.source} → dst ${body.dest}` : (d.detail || 'Error');
+  msg.style.color = r.ok ? 'var(--success)' : 'var(--danger)';
+  if (r.ok) setTimeout(refreshStatus, 500);
+}
+
+async function doInterrogate() {
+  const msg = document.getElementById('takeMsg');
+  const body = {
+    level: parseInt(document.getElementById('take_level').value || '0'),
+    dest:  parseInt(document.getElementById('take_dest').value  || '0'),
+  };
+  const r = await fetch('/api/routing/swp08/interrogate', {
+    method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body)
+  });
+  const d = await r.json();
+  msg.textContent = r.ok ? `Interrogate sent for dest ${body.dest}` : (d.detail || 'Error');
+  msg.style.color = r.ok ? 'var(--success)' : 'var(--danger)';
+  if (r.ok) setTimeout(refreshStatus, 500);
+}
+
+async function clearTally() {
+  await fetch('/api/routing/tally', { method: 'DELETE' });
+  refreshTally();
+}
+
+// ── Init ─────────────────────────────────────────────────────────────────────
+loadSettings();
+refreshAll();
+setInterval(refreshAll, 5000);
+</script>
+</body>
+</html>

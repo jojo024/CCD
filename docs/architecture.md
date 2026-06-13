@@ -28,14 +28,21 @@ app/
     inventory.py         CSV import, SQLite sync, location_map population
     technitium.py        Technitium DNS REST client (DHCP leases, A record write/delete)
     discovery.py         3-strategy scanner (mDNS / Technitium DHCP / CIDR) + pending queue
+    swp08.py             SW-P08 asyncio TCP client (DLE-framed, take/interrogate, auto-reconnect)
+    emberplus.py         Ember+ Python bridge — spawns/supervises Node.js subprocess
+    tsl.py               TSL UMD v3.1 + v5.0 UDP tally receiver
   routes/
     auth.py              POST /login, /logout
     cameras.py           Camera control, status, WebSocket endpoints
     scenes.py            Scene apply / send / copy / upload
     inventory.py         CSV upload/download, in-browser edit, camera CRUD API
-    system.py            Time sync, format change, log management
+    system.py            Time sync, format change, log management, page serving
     discovery.py         /api/discovery/* — settings, scan, pending, approve, dismiss
     bmd.py               /api/bmd/{ip}/extended, /api/bmd/{ip}/record
+    routing.py           /api/routing/* — crosspoint status, take, interrogate, tally
+bridge/
+  emberplus_bridge.js    Node.js Ember+ client (node-emberplus); JSON IPC over stdin/stdout
+  package.json           Dependencies (node-emberplus ^2.6.0)
 static/
   css/tokens.css         CSS custom properties (design tokens, light + dark)
   theme.js               Dark mode setup + toggle (exported, used by all pages)
@@ -47,7 +54,8 @@ static/
   heatmap.html           Full-page camera status grid
   scene_settings.html    Scene definition editor
   discovery.html         Discovery config + pending camera approval UI
-documentation/           Vendor protocol PDFs
+  routing.html           SW-P08 / Ember+ / TSL config + live crosspoint + tally status
+documentation/           Vendor protocol PDFs (Panasonic, BMD, Ember+, TSL, SW-P08)
 CameraSetup.csv          Seed data — imported into DB on first run only
 ccd.db                   SQLite database (gitignored — persisted via Docker volume)
 ```
@@ -198,6 +206,114 @@ Latency colour tiers (standardised across all pages):
 | `/ws/logs` | Plain text log line | Every `log_event()` / `log_error()` call |
 
 New connections receive an immediate full status snapshot so the UI does not wait up to 10 s for the first update.
+
+---
+
+## Routing Protocol Integration
+
+Three protocols for interfacing with routing matrices and production tally systems. All are background tasks started in the lifespan, controlled by `AppSetting` flags.
+
+### SW-P08 (`app/services/swp08.py`)
+
+TCP client for Pro-Bel / Evertz routing matrices.
+
+**Frame format (DLE-stuffed):**
+```
+DLE STX [CMD] [PAYLOAD...] [XOR_CHECKSUM] DLE ETX
+```
+- DLE = 0x10  STX = 0x02  ETX = 0x03
+- Any 0x10 byte in CMD/PAYLOAD/CHECKSUM is escaped as `DLE DLE`
+- Checksum = XOR of CMD byte + all payload bytes
+
+**Message types implemented:**
+
+| CMD  | Direction | Meaning |
+|------|-----------|---------|
+| 0x0A | → matrix  | Connect (take): route source → dest |
+| 0x0B | ← matrix  | Connect ACK |
+| 0x0D | ← matrix  | Unsolicited crosspoint update |
+| 0x05 | → matrix  | Interrogate: request current source for a dest |
+| 0x06 | ← matrix  | Interrogate response |
+
+**Payload for take (CMD 0x0A):** `[matrix][level][src_hi][src_lo][dst_hi][dst_lo]`
+**Payload for interrogate (CMD 0x05):** `[matrix][level][dst_hi][dst_lo]`
+
+**AppSetting keys:** `swp08_enabled`, `swp08_host`, `swp08_port` (default 2008), `swp08_level`
+
+### Ember+ (`app/services/emberplus.py` + `bridge/emberplus_bridge.js`)
+
+Ember+ provider client via a Node.js subprocess (IPC over stdin/stdout as JSON lines).
+
+**Transport:** TCP, default port 9000. Ember+ uses S101 framing + BER/Glow encoding — handled by the `node-emberplus` library in the bridge.
+
+**Bridge message protocol (JSON lines):**
+
+| Direction | Message |
+|-----------|---------|
+| Node→Python | `{"type":"connected"}` |
+| Node→Python | `{"type":"crosspoint","level":0,"dest":1,"source":3}` |
+| Node→Python | `{"type":"error","message":"..."}` |
+| Python→Node | `{"type":"take","level":0,"source":3,"dest":1}` |
+
+The bridge auto-discovers the first matrix node in the Ember+ tree, or follows `emberplus_path` (dot-separated node path, e.g. `"1.2"`).
+
+**Setup:** `cd bridge && npm install` once on the host. Node.js must be in PATH.
+
+**AppSetting keys:** `emberplus_enabled`, `emberplus_host`, `emberplus_port`, `emberplus_path`
+
+### TSL UMD (`app/services/tsl.py`)
+
+UDP tally receiver for TSL (Tally System Link) messages from production switchers, multiviewers, and router controllers. Supports both v3.1 and v5.0.
+
+**TSL v3.1 packet (18 bytes, UDP):**
+```
+Byte 0:     Address (0–254)
+Byte 1:     Control
+              bit 0 = Tally 1  (Red   — typically Program)
+              bit 1 = Tally 2  (Green — typically Preview)
+              bit 2 = Tally 3
+              bit 3 = Tally 4
+              bits 4–6 = Brightness (ignored)
+Bytes 2–17: Label (16 ASCII chars, null-padded)
+```
+
+Ross Video convention (common default): Tally 1 = Preview (pvw_bit=0), Tally 2 = Program (pgm_bit=1). Configurable via `tsl_pgm_bit` / `tsl_pvw_bit`.
+
+**TSL v5.0 packet (variable, UDP):**
+```
+Header (6 bytes): screen_index (uint16 LE) + data_length (uint32 LE)
+Each display (52 bytes): display_index (uint16 LE) + ctrl1 + ctrl2 + left(16) + right(16) + text(16)
+ctrl1 bits 0–1: Tally1 color (00=off 01=red 10=green 11=amber)
+ctrl1 bits 2–3: Tally2 color, etc.
+```
+v5.0 composite address = screen × 1000 + display. Configure `tally_address_map` accordingly.
+
+**State updated:** `state.tally_state[camera_ip] = {"pgm":bool,"pvw":bool,"tally3":bool,"tally4":bool,"label":str,"address":int}`  
+Unknown addresses stored as `state.tally_state["unmapped:N"]` so they're visible in the UI.
+
+**AppSetting keys:** `tsl_enabled`, `tsl_port` (default 8900), `tsl_pgm_bit` (default 1), `tsl_pvw_bit` (default 0)
+
+### Routing State (`app/state.py`)
+
+| Object | Type | Purpose |
+|--------|------|---------|
+| `crosspoint_map` | `dict[(level,dest), source]` | Current matrix crosspoints, updated by SW-P08 and Ember+ |
+| `router_source_map` | `dict[int, str]` | Matrix source# → camera IP (from AppSetting JSON) |
+| `routing_connected` | `dict[str, bool]` | Live connection state per protocol ("swp08", "emberplus") |
+| `tally_state` | `dict[str, dict]` | Per-camera tally from TSL; keyed by IP or "unmapped:N" |
+| `tally_address_map` | `dict[int, str]` | TSL address → camera IP (from AppSetting JSON) |
+
+### Routing API (`app/routes/routing.py`)
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/routing/status` | Crosspoints + connection flags |
+| GET | `/api/routing/tally` | Full tally state |
+| DELETE | `/api/routing/tally` | Clear tally state |
+| GET | `/api/routing/settings` | All routing AppSettings |
+| PUT | `/api/routing/settings` | Save settings + rebuild in-memory maps |
+| POST | `/api/routing/take` | Send crosspoint take (SW-P08 or Ember+) |
+| POST | `/api/routing/swp08/interrogate` | Request current source for a destination |
 
 ---
 

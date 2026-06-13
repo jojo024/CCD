@@ -39,5 +39,10 @@ router_source_map: dict[int, str] = {}
 # Per-protocol connection status: "swp08" | "emberplus" -> bool
 routing_connected: dict[str, bool] = {"swp08": False, "emberplus": False}
 
-# Tally state populated by TSL module (future): camera_ip -> {"pgm": bool, "pvw": bool}
+# Tally state populated by TSL module: camera_ip (or "unmapped:N") -> tally entry
+# Entry keys: pgm, pvw, tally3, tally4, label, address
 tally_state: dict[str, dict] = {}
+
+# TSL tally address -> camera IP (loaded from AppSetting "tally_address_map")
+# v3.1 addresses are 0-254; v5.0 addresses are screen*1000+display
+tally_address_map: dict[int, str] = {}

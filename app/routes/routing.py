@@ -1,32 +1,44 @@
 """
 Routing protocol management endpoints.
 
-GET  /api/routing/status          — crosspoint state + connection status
-GET  /api/routing/settings        — SW-P08 / Ember+ configuration
-PUT  /api/routing/settings        — update configuration
-POST /api/routing/take            — send a take command (SW-P08 or Ember+)
-POST /api/routing/swp08/interrogate — request full matrix state from SW-P08
+GET  /api/routing/status             — crosspoint state + connection status
+GET  /api/routing/settings           — SW-P08 / Ember+ / TSL configuration
+PUT  /api/routing/settings           — update configuration (rebuilds in-memory maps)
+POST /api/routing/take               — send a crosspoint take (SW-P08 or Ember+)
+POST /api/routing/swp08/interrogate  — request matrix state for one destination
+GET  /api/routing/tally              — current tally state per camera
+DELETE /api/routing/tally            — clear all tally state
+GET  /api/routing                    — serve routing.html UI page
 """
 
 import json
 
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import FileResponse
 from sqlmodel import select
+import os
 
+from app.config import STATIC_DIR
 from app.db import get_session
 from app.db_models import AppSetting
 from app.log import log_event
 import app.state as state
 from app.services import swp08 as swp08_svc
 from app.services import emberplus as emberplus_svc
+from app.services import tsl as tsl_svc
 
 router = APIRouter(prefix="/api/routing")
 
 _SETTING_KEYS = {
+    # SW-P08
     "swp08_enabled", "swp08_host", "swp08_port", "swp08_level",
+    # Ember+
     "emberplus_enabled", "emberplus_host", "emberplus_port", "emberplus_path",
-    # JSON dict mapping matrix source number → camera IP: {"1": "192.168.1.101", ...}
-    "router_source_map",
+    # TSL
+    "tsl_enabled", "tsl_port", "tsl_pgm_bit", "tsl_pvw_bit",
+    # Maps (JSON strings)
+    "router_source_map",   # matrix source# → camera IP {"1":"192.168.1.101"}
+    "tally_address_map",   # TSL address → camera IP {"1":"192.168.1.101"}
 }
 
 
@@ -36,21 +48,30 @@ def _load_settings() -> dict:
         return {r.key: r.value for r in rows}
 
 
-def _rebuild_source_map(settings: dict) -> None:
-    """Parse router_source_map JSON into state.router_source_map."""
-    raw = settings.get("router_source_map", "{}")
+def _rebuild_maps(settings: dict) -> None:
+    """Parse both address-map JSON blobs into live state dicts."""
     try:
+        raw = settings.get("router_source_map", "{}")
         state.router_source_map = {int(k): v for k, v in json.loads(raw).items()}
     except Exception:
         pass
 
+    try:
+        raw = settings.get("tally_address_map", "{}")
+        state.tally_address_map = {int(k): v for k, v in json.loads(raw).items()}
+    except Exception:
+        pass
 
-# ── Endpoints ─────────────────────────────────────────────────────────────────
+
+# ── Status ────────────────────────────────────────────────────────────────────
 
 @router.get("/status")
 def routing_status():
     return {
-        "connections": state.routing_connected,
+        "connections": {
+            **state.routing_connected,
+            "tsl": tsl_svc.is_listening(),
+        },
         "crosspoints": {
             f"lvl{lvl}/dst{dst}": src
             for (lvl, dst), src in state.crosspoint_map.items()
@@ -58,6 +79,21 @@ def routing_status():
         "source_map": state.router_source_map,
     }
 
+
+@router.get("/tally")
+def tally_status():
+    """Return current tally state for all tracked addresses."""
+    return state.tally_state
+
+
+@router.delete("/tally")
+def clear_tally():
+    """Clear all tally state (useful after a switcher restart)."""
+    state.tally_state.clear()
+    return {"status": "cleared"}
+
+
+# ── Settings ──────────────────────────────────────────────────────────────────
 
 @router.get("/settings")
 def get_settings():
@@ -77,22 +113,18 @@ def update_settings(data: dict):
                 row = AppSetting(key=key, value=str(value))
             session.add(row)
         session.commit()
-    _rebuild_source_map(_load_settings())
+    _rebuild_maps(_load_settings())
     return {"status": "saved"}
 
+
+# ── Commands ──────────────────────────────────────────────────────────────────
 
 @router.post("/take")
 async def take(data: dict):
     """
     Route a source to a destination.
 
-    Body:
-      {
-        "protocol": "swp08" | "emberplus",  // defaults to swp08
-        "level":  0,
-        "source": 1,
-        "dest":   2
-      }
+    Body: { "protocol": "swp08"|"emberplus", "level": 0, "source": 1, "dest": 2 }
     """
     protocol = (data.get("protocol") or "swp08").lower()
     try:
@@ -118,7 +150,7 @@ async def take(data: dict):
 
 @router.post("/swp08/interrogate")
 async def swp08_interrogate(data: dict):
-    """Request the current source for a destination from the SW-P08 matrix."""
+    """Request the current source for one destination from the SW-P08 matrix."""
     try:
         level = int(data.get("level", 0))
         dest  = int(data["dest"])

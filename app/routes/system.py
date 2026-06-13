@@ -25,6 +25,11 @@ async def serve_discovery():
     return FileResponse(os.path.join(STATIC_DIR, "discovery.html"))
 
 
+@router.get("/routing")
+async def serve_routing():
+    return FileResponse(os.path.join(STATIC_DIR, "routing.html"))
+
+
 @router.post("/sync_time")
 async def sync_time(data: dict):
     username = data.get("username")
