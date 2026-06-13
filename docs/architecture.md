@@ -11,12 +11,12 @@ app/
   models.py              Pydantic request/response models
   log.py                 Logger setup, log_event/log_error, WS log broadcast
   db.py                  SQLite engine and session helper
-  db_models.py           SQLModel Camera table definition + CAM_TYPE_TO_DRIVER map
+  db_models.py           SQLModel Camera + AppSetting tables; CAM_TYPE_TO_DRIVER map
   cameras/
     base.py              Abstract CameraDriver + CommandTranslator interfaces
     panasonic.py         Panasonic PTZ driver (AW-UE150 / UE70 / HE130 / HR140)
     sony.py              Sony FR7 driver
-    blackmagic.py        Blackmagic Studio Camera Micro driver
+    blackmagic.py        Blackmagic Studio Camera Micro driver (+ get_extended_info, set_recording)
     __init__.py          Driver registry — get_driver(camera_type) -> CameraDriver
   controllers/
     panasonic_controller.py   Translates generic commands to Panasonic protocol strings
@@ -26,12 +26,16 @@ app/
     status.py            Camera polling loop, ping, model info fetch, WS broadcast
     snapshot.py          JPEG snapshot download via driver
     inventory.py         CSV import, SQLite sync, location_map population
+    technitium.py        Technitium DNS REST client (DHCP leases, A record write/delete)
+    discovery.py         3-strategy scanner (mDNS / Technitium DHCP / CIDR) + pending queue
   routes/
-    auth.py              POST /login
+    auth.py              POST /login, /logout
     cameras.py           Camera control, status, WebSocket endpoints
     scenes.py            Scene apply / send / copy / upload
-    inventory.py         CSV upload/download, in-browser edit
+    inventory.py         CSV upload/download, in-browser edit, camera CRUD API
     system.py            Time sync, format change, log management
+    discovery.py         /api/discovery/* — settings, scan, pending, approve, dismiss
+    bmd.py               /api/bmd/{ip}/extended, /api/bmd/{ip}/record
 static/
   css/tokens.css         CSS custom properties (design tokens, light + dark)
   theme.js               Dark mode setup + toggle (exported, used by all pages)
@@ -39,11 +43,13 @@ static/
   dot-utils.js           Latency colour helper (getDotColor) — 5-tier system
   index.html             Main dashboard
   settings.html          Format / time sync / scene settings
-  edit.html              In-browser CSV editor
+  edit.html              In-browser camera inventory editor
   heatmap.html           Full-page camera status grid
+  scene_settings.html    Scene definition editor
+  discovery.html         Discovery config + pending camera approval UI
 documentation/           Vendor protocol PDFs
-CameraSetup.csv          Camera inventory source file (imported into DB on startup)
-ccd.db                   SQLite database (gitignored — generated at runtime)
+CameraSetup.csv          Seed data — imported into DB on first run only
+ccd.db                   SQLite database (gitignored — persisted via Docker volume)
 ```
 
 ---
@@ -112,23 +118,36 @@ All shared runtime state lives in `app/state.py`. No other module holds authorit
 SQLite file at `ccd.db` (project root). Managed via SQLModel (SQLAlchemy + Pydantic).
 
 **Startup sequence:**
-1. `init_db()` — creates tables if missing
-2. `import_csv_to_db()` — upserts all rows from `CameraSetup.csv` into `camera` table
+1. `init_db()` — creates tables if missing (idempotent)
+2. If `camera` table is empty → `import_csv_to_db()` seeds from `CameraSetup.csv` (first run only)
 3. `load_from_db()` — rebuilds `state.location_map` from DB
 
-The **CSV file is the import format**. The **DB is the source of truth** at runtime.
+The **DB is the source of truth**. After first run, edits go through the Inventory UI or `POST /api/cameras` directly. The CSV file is an import/export convenience format only.
 `GET /get_csv` exports the current DB state back to CSV on demand.
+
+**AppSetting table** stores key-value configuration for the discovery system (Technitium URL/token/zone, mDNS settings, IP ranges). Persisted across restarts.
 
 **Camera table key columns:**
 
 | Column | Source | Purpose |
 |---|---|---|
-| `ip` | CSV `URL` | Hostname/IP used for all camera HTTP calls |
+| `ip` | CSV `URL` or discovery | Hostname/IP used for all camera HTTP calls |
 | `number` | CSV `CAM NUMBER` | Display number in dashboard |
 | `location` | CSV `LOCATION` | Groups cameras in the UI |
-| `camera_type` | Derived from CSV `Cam Type` via `CAM_TYPE_TO_DRIVER` | Selects which driver to use |
+| `camera_type` | Derived from `Cam Type` via `CAM_TYPE_TO_DRIVER` | Selects which driver to use |
 | `lrc_destination_id` | CSV `SDNO_DESTINATION_ID` | LRC routing (optional) |
 | `model`, `title`, `version`, `fmt` | Live from camera | Cached by status service |
+
+**AppSetting table key-value pairs:**
+
+| Key | Purpose |
+|---|---|
+| `technitium_url` | Base URL of Technitium DNS server |
+| `technitium_token` | API token for Technitium |
+| `technitium_zone` | DNS zone for A record writes (e.g. `ccd.local`) |
+| `mdns_enabled` | Whether mDNS scan is active (`"true"/"false"`) |
+| `mdns_service_type` | mDNS service type to browse (default `_http._tcp.local.`) |
+| `ip_ranges` | Comma-separated CIDRs for IP range scan fallback |
 
 ---
 

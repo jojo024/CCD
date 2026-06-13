@@ -63,16 +63,6 @@ results = await asyncio.gather(*[
 **Description:** The BMD REST API v1 does not expose a clock-set endpoint. `BlackmagicDriver.sync_time()` always returns `False`. Running `/sync_time` will report BMD cameras as failed.
 **Fix:** Verify whether a newer API version or firmware adds a clock endpoint. Alternatively, use NTP at the network level for BMD cameras.
 
-### `ccd.db` not persisted across Docker restarts
-**File:** `docker-compose.yml`
-**Severity:** Low
-**Description:** The SQLite database is recreated from CSV on every container start (`import_csv_to_db()` is idempotent, so data is not lost, but cached fields like `model`/`version` are cleared and must be re-fetched).
-**Fix:** Add a Docker volume mount for `ccd.db`:
-```yaml
-volumes:
-  - ./ccd.db:/app/ccd.db
-```
-
 ---
 
 ## Resolved Issues
@@ -89,6 +79,9 @@ volumes:
 | 2026-06-12 | `main.py` was a 1100-line monolith with no separation of concerns | commit `662379e` (refactored into `app/` package) |
 | 2026-06-12 | CSV-only inventory — no schema, no types, concurrent write races | commit `2a1e2d0` (replaced with SQLite via SQLModel) |
 | 2026-06-12 | Model-specific protocol logic (`sync_time`, `get_info`, `ping`) scattered in routes and services | commit `2a1e2d0` (consolidated into per-driver classes) |
+| 2026-06-13 | `ccd.db` not persisted across Docker container rebuilds — inventory survived but cached fields were cleared | commit `5b0a502` (added `./ccd.db:/app/ccd.db` volume) |
+| 2026-06-13 | `body { opacity: 0 }` in `app.css` had no trigger — `setupDarkMode()` never called `body.classList.add("ready")` so all pages were invisible | commit `637e966` (fixed in `theme.js`) |
+| 2026-06-13 | `uvicorn reload=True` crashed on Python 3.13 / Windows due to WMI bug in reloader subprocess | commit `637e966` (changed to `reload=False`) |
 | 2026-06-12 | `settings.html` hardcoded dark-only — no light mode, no toggle | commit `8cd28a4` |
 | 2026-06-12 | Heatmap button on dashboard had `hover:bg-indigo-700` instead of `hover:bg-orange-700` | commit `8cd28a4` |
 | 2026-06-12 | Latency colour thresholds inconsistent between `index.html` (4 tiers) and `heatmap.html` (5 tiers) | commit `8cd28a4` (standardised to 5 tiers matching `dot-utils.js`) |
