@@ -2,6 +2,35 @@
 
 ---
 
+## [v1.1.0] — 2026-06-14
+
+### Added
+- **SW-P08** asyncio TCP client (`app/services/swp08.py`) — full DLE framing, take/interrogate, auto-reconnect
+- **Ember+** Node.js bridge (`bridge/emberplus_bridge.js` + `app/services/emberplus.py`) — spawns `node-emberplus` subprocess, JSON IPC over stdin/stdout
+- **TSL UMD** UDP receiver (`app/services/tsl.py`) — v3.1 (18-byte, 4 tally bits) and v5.0 (variable, Off/Red/Green/Amber per position)
+- **Routing page** (`/routing`) — SW-P08/Ember+/TSL config, live crosspoint table, tally state, manual take form
+- **Webhook alerts** (`app/services/alerts.py`) — HTTP POST on every camera online/offline transition; URLs in AppSetting `alert_webhooks`
+- **Adaptive polling** (`fast_recovery_poll`) — second 2s loop for offline cameras; recovery detection from ≤10s → ≤2s
+- **CameraEvent table** — persists every online/offline and tally on/off transition with timestamp for history and uptime calculation
+- **Monitoring dashboard** (`/monitoring`) — fleet stats, most-used cameras by PGM tally time (24h/7d/30d), worst uptime cameras, event timeline
+- **Snapshot grid** (`/snapshots`) — rotating 5-per-5s round-robin across full fleet; tally-aware borders (red=PGM, green=PVW)
+- **Dashboard filter/search** — All / Offline / High latency filter + real-time search by number, name, IP; localStorage-persisted
+- **Bulk camera operations** (`POST /api/cameras/bulk/command`) — fan-out with `asyncio.gather`, checkbox select per camera and per location
+- **Monitoring API** (`app/routes/monitoring.py`) — `/api/monitoring/fleet`, `/most-used`, `/worst-cameras`, `/uptime`, `/events/{ip}`, `/timeline`
+- `docs/roadmap.md` — full spec for A–H monitoring improvements
+- GitHub issues #1–#8 tracking each roadmap item
+
+### Changed
+- `router.py` renamed to `command_dispatcher.py` — eliminates naming collision with FastAPI `APIRouter`
+- `broadcast_status` now sends delta only (changed entries) to existing WebSocket connections; new connections still receive full snapshot
+- `main.py` starts `fast_recovery_poll` background task alongside the normal 10s polling loop
+- All pages updated with Snapshots and Monitoring nav links
+
+### Fixed
+- `router.py` / `APIRouter` naming ambiguity that forced unnecessary import aliases in `main.py`
+
+---
+
 ## [v1.0.0] — 2026-06-13
 
 ### Added
