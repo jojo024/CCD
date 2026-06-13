@@ -31,7 +31,7 @@ Full details in [docs/architecture.md](docs/architecture.md). Summary:
 ~70-line entry point. Creates the FastAPI app, registers routers, runs `init_db()` in lifespan, seeds the DB from CSV on first run only (subsequent starts skip the CSV), then `load_from_db()` rebuilds `state.location_map` and starts the 10-second camera polling loop.
 
 ### Command Flow
-`POST /camera/control` → `router.py` → `controllers/panasonic_controller.py` (translate command dict → protocol string) → `app/cameras/panasonic.py` (send HTTP to camera).
+`POST /camera/control` → `command_dispatcher.py` → `controllers/panasonic_controller.py` (translate command dict → protocol string) → `app/cameras/panasonic.py` (send HTTP to camera).
 
 ### Camera Drivers (`app/cameras/`)
 Abstract base in `app/cameras/base.py` (CameraDriver). Each camera brand implements: `ping`, `send_command`, `get_info`, `get_snapshot`, `sync_time`. Driver registry in `app/cameras/__init__.py` — `get_driver("panasonic")` returns the singleton. See [docs/adding-camera-types.md](docs/adding-camera-types.md) to add new types.

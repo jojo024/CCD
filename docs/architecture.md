@@ -4,7 +4,7 @@
 
 ```
 main.py                  Entry point — app factory, lifespan, middleware registration
-router.py                Command dispatcher: translates + routes camera commands
+command_dispatcher.py    Camera command dispatcher: translates + routes commands to drivers
 app/
   config.py              All paths, constants, format/frequency maps
   state.py               Shared in-memory runtime state (caches, locks, WS sets)
@@ -70,7 +70,7 @@ Browser / client
 ```
 POST /camera/control  {ip, controller, camera, command}
   -> app/routes/cameras.py :: camera_control()
-  -> router.py :: route_command()
+  -> command_dispatcher.py :: route_command()
       -> controllers/<type>_controller.py :: translate()  ->  protocol string
       -> app/cameras/<type>.py :: send_command()          ->  HTTP to camera
 ```

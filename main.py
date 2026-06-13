@@ -16,9 +16,7 @@ from app.db_models import Camera
 from app.log import logger
 from app.services.inventory import import_csv_to_db, load_from_db
 from app.services.status import periodic_status_update
-from app.routes import auth, cameras, inventory, scenes, system
-from app.routes import discovery as discovery_router
-from app.routes import bmd as bmd_router
+from app.routes import auth, cameras, inventory, scenes, system, discovery, bmd
 
 
 @asynccontextmanager
@@ -58,8 +56,8 @@ app.include_router(cameras.router)
 app.include_router(inventory.router)
 app.include_router(scenes.router)
 app.include_router(system.router)
-app.include_router(discovery_router.router)
-app.include_router(bmd_router.router)
+app.include_router(discovery.router)
+app.include_router(bmd.router)
 
 
 @app.exception_handler(WebSocketDisconnect)

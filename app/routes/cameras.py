@@ -13,7 +13,7 @@ from app.models import CameraRequest
 from app.log import log_event
 from app.services.status import update_models, async_camera_status
 from app.services.snapshot import async_download_snapshot
-from router import route_command
+from command_dispatcher import route_command
 
 router = APIRouter()
 
