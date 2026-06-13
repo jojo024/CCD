@@ -7,10 +7,9 @@ services:
     restart: unless-stopped
     volumes:
       # persistent data — survives container rebuilds
+      - ./ccd.db:/app/ccd.db
       - ./logs:/app/logs
       - ./snapshots:/app/snapshots
       - ./scenefiles:/app/scenefiles
-      # live config — edit on the host, container sees changes immediately
-      - ./CameraSetup.csv:/app/CameraSetup.csv
     environment:
       - PYTHONPATH=/app

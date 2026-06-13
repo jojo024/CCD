@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: ["master"]
+  pull_request:
+    branches: ["master"]
+
+jobs:
+  check:
+    name: Syntax & import check
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Syntax check (all .py files)
+        run: |
+          find . -name "*.py" \
+            -not -path "./.venv/*" \
+            -not -path "./versions/*" \
+            | xargs python -m py_compile
+          echo "Syntax OK"
+
+      - name: Import check
+        run: |
+          python -c "
+          from app import config, state, models, log
+          from app.db import init_db, get_session
+          from app.db_models import Camera, AppSetting
+          from app.cameras import get_driver
+          from app.cameras.panasonic import PanasonicDriver
+          from app.cameras.sony import SonyDriver
+          from app.cameras.blackmagic import BlackmagicDriver
+          from app.services import status, inventory, discovery, technitium
+          from app.routes import auth, cameras, inventory, scenes, system, discovery, bmd
+          print('All imports OK')
+          "

@@ -2,7 +2,7 @@
 
 ---
 
-## [Unreleased] — June 2026 rework
+## [v1.0.0] — 2026-06-13
 
 ### Added
 - `app/` package structure — all application logic organised into focused modules
@@ -10,16 +10,26 @@
 - `app/cameras/panasonic.py` — full Panasonic driver (ping, send_command, get_info, get_snapshot, sync_time)
 - `app/cameras/sony.py` — Sony FR7 driver (ping, get_info, sync_time; no snapshot)
 - `app/cameras/blackmagic.py` — Blackmagic Studio Camera Micro driver (ping, get_info, REST control; no snapshot or time sync)
+- `app/cameras/blackmagic.py` — `get_extended_info`: transport state, drive remaining time, lens iris/zoom/focus
+- `app/cameras/blackmagic.py` — `set_recording`: start/stop recording via REST v1 `/transports/0/record`
 - `controllers/sony_controller.py` — Sony CGI command translator
 - `controllers/blackmagic_controller.py` — BMD REST command translator (zoom, focus, iris, gain, shutter, record, white balance)
 - `app/db.py` + `app/db_models.py` — SQLite inventory via SQLModel; Camera table with typed columns including `camera_type` and LRC fields
+- `app/db_models.py` — `AppSetting` key-value table for persisted discovery configuration
 - `app/services/inventory.py` — CSV → DB upsert (`import_csv_to_db`), DB → `location_map` (`load_from_db`), CSV export (`export_db_to_csv`)
+- `app/services/technitium.py` — Technitium DNS REST client: DHCP lease query, A record write/delete
+- `app/services/discovery.py` — three-strategy camera discovery: mDNS (`zeroconf`), Technitium DHCP, IP range (CIDR). In-memory pending queue.
+- `app/routes/discovery.py` — `/api/discovery/*`: settings CRUD, scan trigger, pending list, approve (→ inventory + optional DNS write), dismiss
+- `app/routes/bmd.py` — `GET /api/bmd/{ip}/extended`, `POST /api/bmd/{ip}/record`
 - `app/config.py` — all paths, constants, format/frequency maps centralised
 - `app/state.py` — single source of truth for all runtime state
 - `app/log.py` — logger setup, `log_event`/`log_error` with async WebSocket broadcast
 - `static/css/tokens.css` — 20 CSS custom properties for light/dark mode design system
-- `static/theme.js` — exported `toggleDarkMode()` function (was inline copy on each page)
+- `static/theme.js` — exported `setupDarkMode()` / `toggleDarkMode()` functions shared across all pages
+- `static/discovery.html` — discovery config (Technitium URL/token/zone, mDNS, IP ranges) + scan trigger + pending approval table with modal
 - `.gitignore`, `.gitattributes`, `.env.example` — version control foundations
+- `.github/workflows/ci.yml` — syntax + import check on every push to master / PR
+- `.github/workflows/release.yml` — auto GitHub Release with generated notes on `v*.*.*` tag push
 - `docs/architecture.md` — full system architecture reference
 - `docs/adding-camera-types.md` — step-by-step guide to implement a new camera driver
 - `docs/features.md` — comprehensive feature reference for all CCD capabilities
@@ -28,16 +38,20 @@
 
 ### Changed
 - `main.py` reduced from ~1100 lines to ~50 lines (entry point only)
+- `main.py` — `reload=False` to avoid Python 3.13/Windows WMI crash in uvicorn reloader subprocess
 - `router.py` updated to use `get_driver()` registry and support all three controller types
 - `app/services/status.py` — uses `driver.ping()` and `driver.get_info()` instead of inline HTTP
 - `app/services/snapshot.py` — uses `driver.get_snapshot()` instead of inline MJPEG code
 - `app/routes/system.py` — `sync_time` now delegates to `driver.sync_time()`, removing the model-specific `if/elif` chain
-- `static/index.html` — latency colours unified to 5-tier system; fixed Heatmap button hover colour bug; `toggleDarkMode` no longer duplicated inline
-- `static/heatmap.html` — duplicate `<style>` block removed; latency colours unified with dashboard
-- `static/settings.html` — was dark-only hardcoded; now supports light/dark toggle with FOUC prevention
-- `static/edit.html` — linked to tokens.css
+- `docker-compose.yml` — mounts `ccd.db` as a named volume so the DB survives container rebuilds; removed `CameraSetup.csv` mount (DB is now the source of truth)
+- `static/index.html` — latency colours unified to 5-tier system; fixed Heatmap button hover colour bug; `toggleDarkMode` no longer duplicated inline; Discovery nav link added
+- `static/heatmap.html` — duplicate `<style>` block removed; latency colours unified; Discovery nav link added
+- `static/settings.html` — was dark-only hardcoded; now supports light/dark toggle with FOUC prevention; Discovery nav link added
+- `static/edit.html` — linked to tokens.css; Discovery nav link added
+- `static/scene_settings.html` — Discovery nav link added
 
 ### Fixed
+- `static/theme.js` `setupDarkMode()` now adds `body.ready` — all pages had `opacity: 0` with no trigger to make them visible
 - Double `lifespan()` definition — first was dead code
 - `sync_time` compared status dict to plain string `"online"` — all cameras were silently skipped
 - `time.sleep(20)` blocking the async event loop in `apply_camera_format`
@@ -47,13 +61,13 @@
 - `set.remove()` on disconnect raising `KeyError` when client already removed (changed to `discard()`)
 
 ### Removed
-- `versions/` directory (app_v1.py through app_v4.py) — superseded by git history
-- Dated backup HTML files from `static/` (index26062025.html, edit26062025.html, etc.)
+- `versions/` directory (`app_v1.py` through `app_v4.py`) — superseded by git history
+- Dated backup HTML files from `static/` (`index26062025.html`, `edit26062025.html`, etc.)
 - Duplicate/dead code in `main.py` (duplicate imports, duplicate state declarations, dead lifespan)
 
 ---
 
-## [baseline] — Initial commit
+## [baseline] — pre-2026
 
 Original single-file FastAPI application (`main.py`, ~1100 lines) with:
 - Panasonic PTZ camera control and status monitoring
