@@ -16,7 +16,9 @@ from app.db_models import Camera
 from app.log import logger
 from app.services.inventory import import_csv_to_db, load_from_db
 from app.services.status import periodic_status_update
-from app.routes import auth, cameras, inventory, scenes, system, discovery, bmd
+from app.services import swp08 as swp08_svc
+from app.services import emberplus as emberplus_svc
+from app.routes import auth, cameras, inventory, scenes, system, discovery, bmd, routing
 
 
 @asynccontextmanager
@@ -35,6 +37,32 @@ async def lifespan(app: FastAPI):
 
     load_from_db()
     asyncio.create_task(periodic_status_update())
+
+    # ── Routing protocols (start only when configured) ───────────────────────
+    from sqlmodel import select as sql_select
+    from app.db_models import AppSetting
+    from app.routes.routing import _rebuild_source_map
+    import json as _json
+
+    with get_session() as _s:
+        _settings = {r.key: r.value for r in _s.exec(sql_select(AppSetting)).all()}
+    _rebuild_source_map(_settings)
+
+    if _settings.get("swp08_enabled", "").lower() == "true":
+        _host = _settings.get("swp08_host", "")
+        _port = int(_settings.get("swp08_port", "2008"))
+        if _host:
+            asyncio.create_task(swp08_svc.run(_host, _port))
+            logger.info(f"SW-P08 task started → {_host}:{_port}")
+
+    if _settings.get("emberplus_enabled", "").lower() == "true":
+        _host = _settings.get("emberplus_host", "")
+        _port = int(_settings.get("emberplus_port", "9000"))
+        _path = _settings.get("emberplus_path", "")
+        if _host:
+            asyncio.create_task(emberplus_svc.run(_host, _port, _path))
+            logger.info(f"Ember+ task started → {_host}:{_port}")
+
     yield
 
 
@@ -58,6 +86,7 @@ app.include_router(scenes.router)
 app.include_router(system.router)
 app.include_router(discovery.router)
 app.include_router(bmd.router)
+app.include_router(routing.router)
 
 
 @app.exception_handler(WebSocketDisconnect)

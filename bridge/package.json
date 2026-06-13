@@ -1,0 +1,12 @@
+{
+  "name": "ccd-emberplus-bridge",
+  "version": "1.0.0",
+  "description": "Ember+ bridge for CCD — communicates with Python via stdin/stdout JSON",
+  "main": "emberplus_bridge.js",
+  "scripts": {
+    "start": "node emberplus_bridge.js"
+  },
+  "dependencies": {
+    "node-emberplus": "^2.6.0"
+  }
+}

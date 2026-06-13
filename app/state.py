@@ -27,3 +27,17 @@ connected_clients: set[WebSocket] = set()
 # Locks
 status_lock = asyncio.Lock()
 location_lock = asyncio.Lock()
+
+# ── Routing ───────────────────────────────────────────────────────────────────
+
+# Current crosspoint state: (level, dest) -> source
+crosspoint_map: dict[tuple[int, int], int] = {}
+
+# Matrix source number -> camera IP  (loaded from AppSetting "router_source_map")
+router_source_map: dict[int, str] = {}
+
+# Per-protocol connection status: "swp08" | "emberplus" -> bool
+routing_connected: dict[str, bool] = {"swp08": False, "emberplus": False}
+
+# Tally state populated by TSL module (future): camera_ip -> {"pgm": bool, "pvw": bool}
+tally_state: dict[str, dict] = {}
