@@ -94,18 +94,22 @@ async def update_name(data: dict):
         raise HTTPException(status_code=400, detail="Username and password required")
 
     failures = []
-    for entry in targets:
+    auth = HTTPDigestAuth(username, password)
+
+    async def _rename(entry: dict) -> str | None:
         ip = entry.get("url")
         name = entry.get("name")
         url = f"http://{ip}/cgi-bin/set_basic?cam_title={name}"
         try:
-            r = requests.get(url, auth=HTTPDigestAuth(username, password), timeout=2)
+            r = await asyncio.to_thread(requests.get, url, auth=auth, timeout=2)
             log_event("UPDATE_NAME", f"{ip} -> Name: {name} Status: {r.status_code}")
-            if r.status_code != 200:
-                failures.append(ip)
+            return ip if r.status_code != 200 else None
         except Exception as e:
             log_event("UPDATE_NAME_FAIL", f"{ip} error {e}")
-            failures.append(ip)
+            return ip
+
+    results = await asyncio.gather(*[_rename(t) for t in targets])
+    failures = [ip for ip in results if ip]
 
     await update_models()
     if failures:

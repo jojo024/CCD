@@ -43,7 +43,7 @@ class BlackmagicDriver(CameraDriver):
             async with aiohttp.ClientSession() as session:
                 async with session.get(
                     f"http://{ip}/control/api/v1/system",
-                    headers=self._auth_headers(),
+                    headers=self._auth_headers(ip),
                     timeout=aiohttp.ClientTimeout(total=1),
                 ) as r:
                     latency = int((time.perf_counter() - start) * 1000)
@@ -68,7 +68,7 @@ class BlackmagicDriver(CameraDriver):
         path = cmd.get("path", "")
         body = cmd.get("body")
         url = f"http://{ip}{path}"
-        headers = self._auth_headers()
+        headers = self._auth_headers(ip)
 
         try:
             async with aiohttp.ClientSession() as session:
@@ -106,7 +106,7 @@ class BlackmagicDriver(CameraDriver):
                 try:
                     async with session.get(
                         f"http://{ip}/control/api/v1/system",
-                        headers=self._auth_headers(),
+                        headers=self._auth_headers(ip),
                         timeout=aiohttp.ClientTimeout(total=1),
                     ) as r:
                         if r.status == 200:
@@ -122,7 +122,7 @@ class BlackmagicDriver(CameraDriver):
                 try:
                     async with session.get(
                         f"http://{ip}/control/api/v1/video",
-                        headers=self._auth_headers(),
+                        headers=self._auth_headers(ip),
                         timeout=aiohttp.ClientTimeout(total=1),
                     ) as r:
                         if r.status == 200:
@@ -175,7 +175,7 @@ class BlackmagicDriver(CameraDriver):
             "zoom_focal_length": None,
             "focus_normalised": None,
         }
-        headers = self._auth_headers()
+        headers = self._auth_headers(ip)
 
         async with aiohttp.ClientSession() as session:
             # Transport state + recording flag
@@ -268,7 +268,7 @@ class BlackmagicDriver(CameraDriver):
                 async with session.put(
                     f"http://{ip}/control/api/v1/transports/0/record",
                     json={"recording": recording},
-                    headers=self._auth_headers(),
+                    headers=self._auth_headers(ip),
                     timeout=aiohttp.ClientTimeout(total=3),
                 ) as r:
                     return r.status in (200, 204)
@@ -278,7 +278,18 @@ class BlackmagicDriver(CameraDriver):
 
     # ------------------------------------------------------------ helpers
 
-    def _auth_headers(self) -> dict:
+    def _auth_headers(self, ip: str = "") -> dict:
+        """
+        Item 8: Per-camera bearer token.
+        Checks location_map for a camera-specific auth_token first;
+        falls back to the BMD_API_TOKEN environment variable.
+        """
+        if ip:
+            import app.state as _state
+            for cams in _state.location_map.values():
+                for cam in cams:
+                    if cam.get("url") == ip and cam.get("auth_token"):
+                        return {"Authorization": f"Bearer {cam['auth_token']}"}
         if _DEFAULT_TOKEN:
             return {"Authorization": f"Bearer {_DEFAULT_TOKEN}"}
         return {}

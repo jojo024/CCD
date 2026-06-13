@@ -153,3 +153,134 @@ Colour-coded: red=went offline, green=came back online, amber=tally event.
 | 6 | F — Snapshot grid | ~2 h | Operator visibility |
 | 7 | G — Bulk operations | ~2 h | Pre-show efficiency |
 | 8 | H — Health dashboard | ~3 h | Management reporting |
+
+> **Status:** All A–H items implemented in v1.1.0. GitHub issues #1–#8 closed.
+
+---
+
+## v1.2.0 — Reliability, Security & Protocol Improvements
+
+### 1 — Fix blocking async calls (Medium severity — can freeze event loop)
+
+**Files:** [app/routes/system.py](../app/routes/system.py) (`apply_camera_format`, `update_camera_frequency`), [app/routes/cameras.py](../app/routes/cameras.py) (`update_name`)
+
+`requests.get()` called directly inside `async def` handlers. With 150 cameras × 5s timeout, one call blocks the event loop for minutes — WebSocket updates stop, polling stops.
+
+**Fix:** `await asyncio.to_thread(requests.get, url, auth=auth, timeout=5)` on every `requests.*` call in these handlers. Also migrate to `aiohttp` where already available.
+
+### 2 — sync_time runs sequentially (Low severity)
+
+**File:** [app/routes/system.py](../app/routes/system.py)
+
+Sequential loop over 150 cameras at 3s timeout = 7.5 minutes for a full sync. Should use `asyncio.gather()` like the status poller does.
+
+### 3 — Default credentials not enforced (Medium severity — security)
+
+**Files:** [app/routes/auth.py](../app/routes/auth.py), [main.py](../main.py)
+
+`admin:12345` and `super_secret_key` are live if `.env` is not configured. No startup check warns or refuses.
+
+**Fix:** `RuntimeError` in lifespan if defaults detected, bypassed by `DEV_MODE=true` env var.
+
+### 4 — Tally state not shown on main dashboard
+
+TSL tally data is collected and available in `state.tally_state` but the main dashboard camera cards don't reflect it. Cameras on PGM/PVW should have a coloured left border and optional pip label.
+
+**Fix:** Poll `/api/routing/tally` every 3s in `index.html`, apply `tally-pgm` / `tally-pvw` CSS classes to `.cam-row` elements.
+
+### 5 — No maintenance mode per camera
+
+When a camera is powered down between shows, it fires offline alerts continuously. Need a per-camera "expected offline" flag that suppresses alerts and shows a different indicator.
+
+**Fix:** `maintenance: bool` field on `Camera` model. When True: no alert fired, event still recorded, dashboard shows grey gear icon instead of red dot.
+
+### 6 — CameraEvent table grows forever
+
+No retention policy. At 150 cameras + frequent tally changes, millions of rows accumulate within weeks.
+
+**Fix:** Nightly background task prunes events older than `event_retention_days` AppSetting (default 30). Configurable from routing/settings UI.
+
+### 7 — No Docker health check
+
+`docker-compose.yml` has no `healthcheck:` stanza. Crashed containers stay "running" and nothing restarts them. No `GET /health` endpoint exists.
+
+**Fix:** `GET /health` → `{"status":"ok","cameras":N}`. Docker compose healthcheck using curl.
+
+### 8 — Per-camera BMD bearer token
+
+All BMD cameras share a single `BMD_API_TOKEN` env var. Real deployments need per-device credentials set on each camera's web UI.
+
+**Fix:** Nullable `auth_token: str` on `Camera` model. `BlackmagicDriver._auth_headers(ip)` checks `location_map` for per-camera token first, falls back to env var.
+
+### 9 — Pre-show readiness check
+
+No tool to verify all expected cameras are online before a show starts.
+
+**Fix:** `GET /api/monitoring/readiness` — compares active non-maintenance cameras against `camera_status_cache`. Returns `{"ready": bool, "offline": [...]}`. Button on monitoring dashboard.
+
+### 10 — No Prometheus metrics endpoint
+
+No way to plug into existing Grafana/infrastructure monitoring without custom integration.
+
+**Fix:** `GET /metrics` in Prometheus text format. Gauges: `ccd_cameras_total`, `ccd_cameras_online`, `ccd_cameras_on_pgm`, `ccd_camera_latency_ms{ip,number}`.
+
+### 11 — Tailwind CDN vs local ✅ Already resolved
+
+Old pages used `cdn.tailwindcss.com`. The v1.0.0 UI redesign replaced Tailwind entirely with the custom `app.css` / `tokens.css` system. No CDN dependency remains.
+
+### 12 — SQLite WAL mode not enabled
+
+Default journal mode blocks concurrent reads during writes. Relevant when status service writes events while monitoring API reads.
+
+**Fix:** `PRAGMA journal_mode=WAL` via SQLAlchemy event hook in `app/db.py`.
+
+### 13 — No database backup endpoint
+
+No quick way to take a manual backup before a major change.
+
+**Fix:** `GET /api/system/backup` streams `ccd.db` as a file download.
+
+### 14 — RawPanel / SKAARHOJ integration
+
+SKAARHOJ hardware panels use the RawPanel TCP protocol (port 9923) to send button presses to a server and receive colour/text feedback. CCD should be that server, mapping panel buttons to camera actions.
+
+**Protocol (from documentation/DC_SKAARHOJ_RawPanel.pdf):**
+- CCD listens on TCP port 9923
+- On connect: client sends `list\n` → CCD replies `ActivePanel=1\n`
+- Button press: `HWC#N=Down\n` / `HWC#N=Up\n`
+- Encoder: `HWC#N=PPPP\n` (signed pulse count)
+- Keep-alive: `ping\n` → `ack\n`
+- Colour feedback: `HWC#N=CC\n` (CC = colour code; 0=off, 1=dim, 2=colour, 65535=white)
+- Text feedback: `HWCt#N=Title\tLabel\n`
+
+**HWC→action map** stored in `AppSetting` `rawpanel_hwc_map` as JSON:
+```json
+{"1": {"action": "ptz_home", "ip": "192.168.1.101"},
+ "2": {"action": "scene_recall", "value": 1, "ip": "192.168.1.101"}}
+```
+
+### 15 — Scheduled actions
+
+No way to automate daily "home all cameras" at end of show or "sync time" at start of day.
+
+**Fix:** Background task checks current time every minute against `AppSetting` keys `schedule_home_hhmm` (e.g. `"23:00"`) and `schedule_synctime_hhmm` (e.g. `"06:00"`). Fires the corresponding bulk action when the time matches.
+
+---
+
+## v1.2.0 Priority table
+
+| # | Item | Effort | Why now |
+|---|------|--------|---------|
+| 1+2 | Fix blocking async + sync_time concurrency | 45 min | Can freeze mid-show |
+| 3 | Default credentials check | 20 min | Security before wider deployment |
+| 12 | WAL mode | 5 min | Free win |
+| 7 | Docker health check | 15 min | Production reliability |
+| 13 | DB backup | 10 min | Ops safety net |
+| 6 | Event retention | 20 min | Prevents DB bloat |
+| 5 | Maintenance mode | 1.5 h | Stops alert noise |
+| 8 | Per-camera BMD token | 1 h | Real deployment requirement |
+| 4 | Tally on dashboard | 1 h | Makes TSL work visible |
+| 9 | Readiness check | 30 min | Pre-show ops |
+| 10 | Prometheus metrics | 1 h | Infra integration |
+| 14 | RawPanel server | 2 h | Hardware panel support |
+| 15 | Scheduled actions | 1 h | Show automation |

@@ -2,6 +2,38 @@
 
 ---
 
+## [v1.2.0] — 2026-06-14
+
+### Added
+- **Item 4** — Tally overlay on main dashboard: camera cards show red/green border + PGM/PVW badge when TSL tally is active; polls `/api/routing/tally` every 3s
+- **Item 5** — Maintenance mode per camera: `Camera.maintenance` bool field; when True, offline alerts are suppressed (events still recorded); dashboard shows dimmed indicator
+- **Item 6** — CameraEvent retention: nightly background task prunes events older than `event_retention_days` AppSetting (default 30 days)
+- **Item 7** — `GET /health` endpoint returns `{"status":"ok","cameras_total":N,"cameras_online":M}`; Docker `healthcheck:` added to docker-compose.yml using curl
+- **Item 8** — Per-camera BMD bearer token: `Camera.auth_token` field; `BlackmagicDriver._auth_headers(ip)` checks location_map for per-camera token before falling back to `BMD_API_TOKEN` env var
+- **Item 9** — Pre-show readiness check: `GET /api/monitoring/readiness` lists active non-maintenance cameras that are currently offline
+- **Item 10** — Prometheus metrics: `GET /metrics` in text format; gauges for cameras_total, cameras_online, cameras_offline, cameras_on_pgm, cameras_on_pvw, per-camera latency + online status
+- **Item 12** — SQLite WAL mode: `PRAGMA journal_mode=WAL` applied via SQLAlchemy event hook on every connection
+- **Item 13** — Database backup: `GET /api/system/backup` streams `ccd.db` as a file download
+- **Item 14** — RawPanel TCP server (`app/services/rawpanel.py`): listens on port 9923 for SKAARHOJ UniSketch TCP Client connections; handles button presses (HWC#N=Down/Up), keeps panel active (ActivePanel=1), dispatches to ptz_home / scene_recall / bulk_home actions; HWC→action map in AppSetting `rawpanel_hwc_map` JSON
+- **Item 15** — Scheduled actions (`app/services/maintenance.py`): background task checks time every minute against `schedule_home_hhmm` and `schedule_synctime_hhmm` AppSettings; fires bulk PTZ home or time sync at the configured time
+
+### Changed
+- **Item 8** — `Camera.maintenance` + `Camera.auth_token` fields added to DB model and propagated through `load_from_db()` and `CameraPayload`
+- **Item 3** — Startup rejects default credentials (`admin:12345` / `super_secret_key`) unless `DEV_MODE=true`; `.env.example` updated with `DEV_MODE` key
+- `app/routes/health.py` — new file consolidating health check, Prometheus metrics, and DB backup
+
+### Fixed
+- **Item 1** — `apply_camera_format`, `update_camera_frequency`, `update_name`: all `requests.get()` calls wrapped in `asyncio.to_thread()` — no longer blocks the event loop
+- **Item 2** — `sync_time`: sequential camera loop replaced with `asyncio.gather()` — 150 cameras now sync concurrently instead of one-by-one
+- **Item 12** — SQLite WAL mode prevents read-write contention between status polling (writes) and monitoring API (reads)
+
+### Documentation
+- `docs/roadmap.md`: added full v1.2.0 section with spec for all 15 items
+- `docs/known-issues.md`: removed resolved items 1–3 from active list; added v1.2.0 resolved table
+- GitHub issues #9–#22 created (one per item); #18 (Tailwind CDN) closed immediately as already resolved
+
+---
+
 ## [v1.1.0] — 2026-06-14
 
 ### Added

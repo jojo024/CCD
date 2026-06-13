@@ -7,43 +7,30 @@ Updated as issues are discovered or resolved. Bugs fixed in the June 2026 rework
 
 ## Active Issues
 
-### Blocking HTTP calls inside async route handlers
-**Files:** `app/routes/system.py` (`apply_camera_format`, `update_camera_frequency`), `app/routes/cameras.py` (`update_name`)
-**Severity:** Medium
-**Description:** Several endpoints use `requests.get()` / `requests.post()` (synchronous/blocking) directly inside `async` functions. This freezes the entire FastAPI event loop — all WebSocket updates, other requests, and the status polling loop are paused while each camera responds.
-For 100+ cameras with 3–10 s timeouts each, a single `apply_camera_format` call can block the loop for minutes.
-**Fix:** Wrap every `requests.*` call inside these handlers with `asyncio.to_thread()`:
-```python
-r = await asyncio.to_thread(requests.get, url, auth=auth, timeout=5)
-```
-Or migrate the affected handlers to `aiohttp` (already used in `services/status.py`).
-**Workaround:** Run format changes during maintenance windows.
-
-### `sync_time` iterates cameras sequentially, not concurrently
-**File:** `app/routes/system.py`
-**Severity:** Low
-**Description:** The sync_time route loops over cameras one at a time. With 3 s timeouts and 100+ cameras, a full sync takes several minutes. The status polling uses `asyncio.gather()` for the same reason — sync_time should too.
-**Fix:**
-```python
-results = await asyncio.gather(*[
-    get_driver(cam.get("camera_type","panasonic")).sync_time(ip, username, password)
-    for cams in state.location_map.values()
-    for cam in cams
-    if state.camera_status_cache.get(cam["url"], {}).get("status") == "online"
-])
-```
-
-### Admin credentials and session secret not enforced
-**File:** `app/routes/auth.py`, `main.py`, `.env.example`
-**Severity:** Medium
-**Description:** Default credentials (`admin:12345`) and session key (`"super_secret_key"`) are active if `.env` is not configured before deployment. There is no startup check that rejects default values.
-**Fix:** On startup, compare `ADMIN_PASSWORD` and `SECRET_KEY` against their defaults and raise a `RuntimeError` if unchanged — unless an explicit `DEV_MODE=true` env var is set.
-
 ### Tailwind CSS loaded from CDN on some pages, local file on others
-**Files:** `static/index.html`, `static/heatmap.html`, `static/edit.html` use Tailwind CDN (`cdn.tailwindcss.com`); `static/settings.html` uses local `/static/tailwind.min.css`
-**Severity:** Low
-**Description:** Inconsistent loading means settings.html may render differently if CDN is unavailable (e.g. in an air-gapped network where cameras live). The CDN version is also slightly different from the pinned local version.
-**Fix:** Standardise all pages to use the local `tailwind.min.css`. Also update the local file to a current version (`tailwind.min.css` in the repo is likely outdated).
+**Status: Verified resolved** — all pages use the custom `app.css` / `tokens.css` system. No Tailwind CDN references remain. (Issue was from the pre-redesign era.)
+
+### Blackmagic time sync not supported
+**File:** `app/cameras/blackmagic.py`
+**Severity:** Low (by design)
+**Description:** The BMD REST API v1 does not expose a clock-set endpoint. `BlackmagicDriver.sync_time()` always returns `False`. Running `/sync_time` will report BMD cameras as failed.
+**Fix:** Verify whether a newer API version or firmware adds a clock endpoint. Alternatively, use NTP at the network level for BMD cameras.
+
+---
+
+## Resolved Active Issues (v1.2.0)
+
+| Date | Issue | Fix |
+|---|---|---|
+| 2026-06-14 | Blocking `requests` calls in async handlers (`apply_camera_format`, `update_camera_frequency`, `update_name`) froze event loop | commit pending (wrapped in `asyncio.to_thread()`) |
+| 2026-06-14 | `sync_time` iterated cameras sequentially (7.5 min for 150 cameras) | commit pending (converted to `asyncio.gather()`) |
+| 2026-06-14 | Default credentials not enforced on startup | commit pending (`RuntimeError` in lifespan, bypassed by `DEV_MODE=true`) |
+| 2026-06-14 | No Docker health check or `/health` endpoint | commit pending (added `GET /health`, `healthcheck:` in docker-compose.yml) |
+| 2026-06-14 | SQLite in default journal mode blocking concurrent reads | commit pending (`PRAGMA journal_mode=WAL` in db.py) |
+
+---
+
+## Previously Active Issues (resolved earlier)
 
 ### LRC columns missing from current CSV
 **File:** `routers/LRC.py`

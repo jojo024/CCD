@@ -129,6 +129,8 @@ def load_from_db() -> None:
                     "url": cam.ip,
                     "camera_type": cam.camera_type,
                     "colour": cam.colour,
+                    "maintenance": cam.maintenance,
+                    "auth_token": cam.auth_token,
                     # Preserved cached fields (empty until status service fills them)
                     "model": cam.model,
                     "title": cam.title,

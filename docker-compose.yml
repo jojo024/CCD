@@ -5,6 +5,12 @@ services:
     # using the same IPs as the Ubuntu machine itself
     network_mode: host
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:5000/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
     volumes:
       # persistent data — survives container rebuilds
       - ./ccd.db:/app/ccd.db

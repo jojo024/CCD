@@ -56,7 +56,12 @@ async def fire(event: str, ip: str, camera_data: dict, latency: int | None = Non
     Non-blocking — failures are logged but do not affect the polling loop.
 
     event: "camera_offline" | "camera_online"
+    Suppressed when camera is in maintenance mode (Item 5).
     """
+    # Item 5: skip alert for cameras in maintenance mode
+    if camera_data.get("maintenance"):
+        return
+
     from sqlmodel import select
     from app.db import get_session
     from app.db_models import AppSetting

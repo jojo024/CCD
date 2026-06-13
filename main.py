@@ -19,11 +19,23 @@ from app.services.status import periodic_status_update, fast_recovery_poll
 from app.services import swp08 as swp08_svc
 from app.services import emberplus as emberplus_svc
 from app.services import tsl as tsl_svc
+from app.services import rawpanel as rawpanel_svc
+from app.services.maintenance import nightly_event_prune, run_scheduler
 from app.routes import auth, cameras, inventory, scenes, system, discovery, bmd, routing, monitoring
+from app.routes import health as health_router
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Item 3: Reject default credentials in non-dev mode
+    if os.getenv("DEV_MODE", "").lower() != "true":
+        if os.getenv("ADMIN_PASSWORD", "12345") == "12345" or \
+           os.getenv("SECRET_KEY", "super_secret_key") == "super_secret_key":
+            raise RuntimeError(
+                "Default credentials detected. Set ADMIN_PASSWORD and SECRET_KEY in .env, "
+                "or set DEV_MODE=true to bypass this check."
+            )
+
     init_db()                       # create tables if missing
 
     # Seed from CSV only on first run — once the DB has cameras it is the authority.
@@ -72,6 +84,16 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(tsl_svc.run(_port, _pgm_bit, _pvw_bit))
         logger.info(f"TSL task started on UDP :{_port}")
 
+    if _settings.get("rawpanel_enabled", "").lower() == "true":
+        _port = int(_settings.get("rawpanel_port", "9923"))
+        asyncio.create_task(rawpanel_svc.run(_port))
+        logger.info(f"RawPanel TCP server started on :{_port}")
+
+    # Item 6: nightly event prune
+    asyncio.create_task(nightly_event_prune())
+    # Item 15: scheduled actions
+    asyncio.create_task(run_scheduler())
+
     yield
 
 
@@ -97,6 +119,7 @@ app.include_router(discovery.router)
 app.include_router(bmd.router)
 app.include_router(routing.router)
 app.include_router(monitoring.router)
+app.include_router(health_router.router)
 
 
 @app.exception_handler(WebSocketDisconnect)

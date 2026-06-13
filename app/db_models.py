@@ -62,6 +62,12 @@ class Camera(SQLModel, table=True):
     lrc_destination_id: Optional[int] = None
     lrc_source_id: Optional[int] = None
 
+    # Item 5: maintenance mode — suppresses offline alerts and shows differently on dashboard
+    maintenance: bool = False
+
+    # Item 8: per-camera auth token (used by BMD REST API; falls back to BMD_API_TOKEN env var)
+    auth_token: str = ""
+
     # Cached from live camera — updated by periodic_status_update
     model: str = ""
     title: str = ""

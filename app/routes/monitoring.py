@@ -21,6 +21,29 @@ import app.state as state
 
 router = APIRouter(prefix="/api/monitoring")
 
+
+# ── Item 9: Pre-show readiness check ─────────────────────────────────────────
+
+@router.get("/readiness")
+def readiness_check():
+    """
+    Returns cameras that are active + not in maintenance but currently offline.
+    {"ready": bool, "offline_count": int, "offline": [{ip, number, location}]}
+    """
+    offline = []
+    for loc, cams in state.location_map.items():
+        for cam in cams:
+            if cam.get("maintenance"):
+                continue
+            ip = cam["url"]
+            if state.camera_status_cache.get(ip, {}).get("status") != "online":
+                offline.append({
+                    "ip": ip,
+                    "number": cam.get("number", ""),
+                    "location": loc,
+                })
+    return {"ready": len(offline) == 0, "offline_count": len(offline), "offline": offline}
+
 _PERIODS = {"24h": 86400, "7d": 604800, "30d": 2592000}
 
 

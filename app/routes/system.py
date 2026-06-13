@@ -1,3 +1,12 @@
+"""
+System management routes.
+
+Fixes applied (v1.2.0):
+  Item 1 — All requests.get() calls wrapped in asyncio.to_thread() so they
+            no longer block the async event loop.
+  Item 2 — sync_time now dispatches all cameras concurrently with asyncio.gather().
+"""
+
 import asyncio
 import os
 
@@ -14,31 +23,37 @@ from app.services.status import update_models, async_camera_status
 
 router = APIRouter()
 
+# ── Page serving ──────────────────────────────────────────────────────────────
 
 @router.get("/camera_settings")
 async def serve_camera_settings():
     return FileResponse(os.path.join(STATIC_DIR, "settings.html"))
 
-
 @router.get("/discovery")
 async def serve_discovery():
     return FileResponse(os.path.join(STATIC_DIR, "discovery.html"))
-
 
 @router.get("/routing")
 async def serve_routing():
     return FileResponse(os.path.join(STATIC_DIR, "routing.html"))
 
-
 @router.get("/monitoring")
 async def serve_monitoring():
     return FileResponse(os.path.join(STATIC_DIR, "monitoring.html"))
-
 
 @router.get("/snapshots")
 async def serve_snapshots():
     return FileResponse(os.path.join(STATIC_DIR, "snapshots.html"))
 
+
+# ── Helpers ───────────────────────────────────────────────────────────────────
+
+async def _get(url: str, auth: HTTPDigestAuth, timeout: int = 5):
+    """Non-blocking wrapper for requests.get (Item 1)."""
+    return await asyncio.to_thread(requests.get, url, auth=auth, timeout=timeout)
+
+
+# ── Time sync (Item 2: concurrent gather) ────────────────────────────────────
 
 @router.post("/sync_time")
 async def sync_time(data: dict):
@@ -50,28 +65,32 @@ async def sync_time(data: dict):
 
     await async_camera_status()
 
-    failures, synced = [], []
+    online_cams = [
+        (cam["url"], cam.get("camera_type", "panasonic"))
+        for cams in state.location_map.values()
+        for cam in cams
+        if state.camera_status_cache.get(cam["url"], {}).get("status") == "online"
+    ]
 
-    for cams in state.location_map.values():
-        for cam in cams:
-            ip = cam["url"]
-            if state.camera_status_cache.get(ip, {}).get("status") != "online":
-                continue
+    async def _sync_one(ip: str, camera_type: str) -> tuple[str, str, bool]:
+        try:
+            driver = get_driver(camera_type)
+            ok = await driver.sync_time(ip, username, password)
+        except Exception as e:
+            log_error("TIME_SYNC_ERROR", f"{ip} - {e}")
+            ok = False
+        return ip, camera_type, ok
 
-            camera_type = cam.get("camera_type", "panasonic")
-            try:
-                driver = get_driver(camera_type)
-                ok = await driver.sync_time(ip, username, password)
-            except Exception as e:
-                ok = False
-                log_error("TIME_SYNC_ERROR", f"{ip} - {e}")
+    results = await asyncio.gather(*[_sync_one(ip, ct) for ip, ct in online_cams])
 
-            if ok:
-                log_event("TIME_SYNC", f"{ip} ({camera_type}) time synced")
-                synced.append(ip)
-            else:
-                log_error("TIME_SYNC_FAIL", f"{ip} ({camera_type}) failed")
-                failures.append(ip)
+    synced, failures = [], []
+    for ip, camera_type, ok in results:
+        if ok:
+            log_event("TIME_SYNC", f"{ip} ({camera_type}) time synced")
+            synced.append(ip)
+        else:
+            log_error("TIME_SYNC_FAIL", f"{ip} ({camera_type}) failed")
+            failures.append(ip)
 
     result: dict = {"status": "success" if not failures else "partial", "synced": synced}
     if failures:
@@ -79,6 +98,8 @@ async def sync_time(data: dict):
         return JSONResponse(content=result, status_code=207)
     return result
 
+
+# ── Frequency switch (Item 1: to_thread) ─────────────────────────────────────
 
 @router.post("/update_camera_frequency")
 async def update_camera_frequency(data: dict):
@@ -92,6 +113,7 @@ async def update_camera_frequency(data: dict):
 
     target_domain = freq_domain_map.get(hex_val.upper(), "")
     rebooting = []
+    auth = HTTPDigestAuth(username, password)
 
     for cams in state.location_map.values():
         for cam in cams:
@@ -102,8 +124,10 @@ async def update_camera_frequency(data: dict):
             current_domain = freq_domain_map.get(current_format, "")
             if current_domain != target_domain:
                 try:
-                    url = f"http://{ip}/cgi-bin/aw_cam?cmd=OSE:77:{target_domain}&res=1"
-                    r = requests.get(url, auth=HTTPDigestAuth(username, password), timeout=5)
+                    r = await _get(
+                        f"http://{ip}/cgi-bin/aw_cam?cmd=OSE:77:{target_domain}&res=1",
+                        auth, timeout=5,
+                    )
                     if r.status_code == 200:
                         rebooting.append(ip)
                         log_event("FREQ_SWITCH", f"{ip} -> domain {target_domain}")
@@ -112,6 +136,8 @@ async def update_camera_frequency(data: dict):
 
     return {"rebooting": rebooting}
 
+
+# ── Format apply (Item 1: to_thread on every requests call) ──────────────────
 
 @router.post("/apply_camera_format")
 async def apply_camera_format(data: dict):
@@ -126,6 +152,7 @@ async def apply_camera_format(data: dict):
     required_domain = freq_domain_map.get(hex_value)
     updated, already_correct, failed = [], [], []
     seen_ips: set = set()
+    auth = HTTPDigestAuth(username, password)
 
     for cams in state.location_map.values():
         for cam in cams:
@@ -139,10 +166,7 @@ async def apply_camera_format(data: dict):
                 continue
 
             try:
-                r = requests.get(
-                    f"http://{ip}/cgi-bin/aw_cam?cmd=QSA:87&res=1",
-                    auth=HTTPDigestAuth(username, password), timeout=5,
-                )
+                r = await _get(f"http://{ip}/cgi-bin/aw_cam?cmd=QSA:87&res=1", auth)
                 if r.status_code != 200:
                     failed.append(f"{number} ({ip}) - format query failed")
                     continue
@@ -155,9 +179,9 @@ async def apply_camera_format(data: dict):
 
                 current_domain = freq_domain_map.get(current_hex)
                 if current_domain != required_domain:
-                    r = requests.get(
+                    r = await _get(
                         f"http://{ip}/cgi-bin/aw_cam?cmd=OSE:77:{required_domain}&res=1",
-                        auth=HTTPDigestAuth(username, password), timeout=10,
+                        auth, timeout=10,
                     )
                     if r.status_code != 200:
                         failed.append(f"{number} ({ip}) - freq switch failed")
@@ -165,19 +189,16 @@ async def apply_camera_format(data: dict):
                     await asyncio.sleep(20)
 
                 if current_hex != hex_value:
-                    r = requests.get(
+                    r = await _get(
                         f"http://{ip}/cgi-bin/aw_cam?cmd=OSA:87:{hex_value}&res=1",
-                        auth=HTTPDigestAuth(username, password), timeout=10,
+                        auth, timeout=10,
                     )
                     if r.status_code != 200:
                         failed.append(f"{number} ({ip}) - format set failed")
                         continue
                     await asyncio.sleep(1)
 
-                r = requests.get(
-                    f"http://{ip}/cgi-bin/aw_cam?cmd=QSA:87&res=1",
-                    auth=HTTPDigestAuth(username, password), timeout=5,
-                )
+                r = await _get(f"http://{ip}/cgi-bin/aw_cam?cmd=QSA:87&res=1", auth)
                 if r.status_code != 200:
                     failed.append(f"{number} ({ip}) - recheck failed")
                     continue
@@ -204,6 +225,8 @@ async def apply_camera_format(data: dict):
     await async_camera_status()
     return {"updated": updated, "already_correct": already_correct, "failed": failed}
 
+
+# ── Log management ────────────────────────────────────────────────────────────
 
 @router.get("/view_log", response_class=HTMLResponse)
 def view_log():

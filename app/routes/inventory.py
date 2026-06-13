@@ -30,6 +30,8 @@ class CameraPayload(BaseModel):
     model_hint: str = ""
     colour: str = ""
     active: bool = True
+    maintenance: bool = False
+    auth_token: str = ""
     lrc_destination_id: int | None = None
     lrc_source_id: int | None = None
 
