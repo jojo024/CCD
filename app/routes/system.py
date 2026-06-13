@@ -30,6 +30,16 @@ async def serve_routing():
     return FileResponse(os.path.join(STATIC_DIR, "routing.html"))
 
 
+@router.get("/monitoring")
+async def serve_monitoring():
+    return FileResponse(os.path.join(STATIC_DIR, "monitoring.html"))
+
+
+@router.get("/snapshots")
+async def serve_snapshots():
+    return FileResponse(os.path.join(STATIC_DIR, "snapshots.html"))
+
+
 @router.post("/sync_time")
 async def sync_time(data: dict):
     username = data.get("username")

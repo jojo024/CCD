@@ -30,11 +30,13 @@
   <div class="nav-links">
     <a href="/" class="nav-link active">Dashboard</a>
     <a href="/heatmap" class="nav-link">Heatmap</a>
+    <a href="/snapshots" class="nav-link">Snapshots</a>
     <a href="/camera_settings" class="nav-link">Settings</a>
     <a href="/edit_csv" class="nav-link">Edit CSV</a>
     <a href="/static/scene_settings.html" class="nav-link">Scenes</a>
     <a href="/discovery" class="nav-link">Discovery</a>
     <a href="/routing" class="nav-link">Routing</a>
+    <a href="/monitoring" class="nav-link">Monitoring</a>
   </div>
   <div class="nav-actions">
     <span class="nav-user" id="currentUser" onclick="showLogin()">LOGIN: <strong id="userDisplay">—</strong></span>
@@ -65,6 +67,29 @@
   </div>
 
   <div id="uploadStatus" class="upload-status" style="margin-bottom:0.75rem;"></div>
+
+  <!-- Filter / search bar -->
+  <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.875rem;">
+    <button class="btn btn-ghost btn-sm filter-btn active" data-filter="all"    onclick="setFilter('all')">All</button>
+    <button class="btn btn-ghost btn-sm filter-btn"        data-filter="offline" onclick="setFilter('offline')">Offline only</button>
+    <button class="btn btn-ghost btn-sm filter-btn"        data-filter="slow"    onclick="setFilter('slow')">High latency (&gt;100ms)</button>
+    <div style="width:1px;height:18px;background:var(--border);margin:0 0.25rem;"></div>
+    <input id="camSearch" type="text" placeholder="Search by #, name, IP…"
+      oninput="applyFilter()"
+      style="background:var(--surface-2);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:0.3rem 0.7rem;font-size:0.82rem;outline:none;width:200px;"/>
+    <div style="flex:1"></div>
+    <!-- Bulk actions -->
+    <span id="selCount" style="font-size:0.8rem;color:var(--text-muted);display:none;"></span>
+    <select id="bulkCommand" style="background:var(--surface-2);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:0.3rem 0.6rem;font-size:0.8rem;display:none;">
+      <option value="">— bulk action —</option>
+      <option value="home">PTZ Home</option>
+      <option value="scene1">Scene 1</option>
+      <option value="scene2">Scene 2</option>
+      <option value="scene3">Scene 3</option>
+    </select>
+    <button id="bulkApplyBtn" class="btn btn-primary btn-sm" onclick="applyBulk()" style="display:none;">Apply to selected</button>
+    <button id="clearSelBtn" class="btn btn-ghost btn-sm"    onclick="clearSelection()" style="display:none;">Clear selection</button>
+  </div>
 
   <!-- Location groups -->
   <div id="locations"></div>
@@ -134,6 +159,7 @@
     for (const ip in data) {
       total++;
       if (data[ip].status === 'online') online++;
+      updateRowStatus(ip, data[ip].status, data[ip].latency);
       const ms = Number(data[ip].latency ?? Infinity);
       const cls = data[ip].status !== 'online' ? 'bg-red-500'
         : ms < 20  ? 'bg-green-500'
@@ -367,11 +393,104 @@
     } catch { status.textContent = 'Upload error.'; status.style.color = 'var(--danger)'; }
   });
 
+  // ── Filter / Search / Bulk (E + G) ─────────────────────────────────────────
+  let activeFilter = localStorage.getItem('dashFilter') || 'all';
+  let selectedIPs = new Set();
+
+  function setFilter(f) {
+    activeFilter = f;
+    localStorage.setItem('dashFilter', f);
+    document.querySelectorAll('.filter-btn').forEach(b => b.classList.toggle('active', b.dataset.filter === f));
+    applyFilter();
+  }
+
+  function applyFilter() {
+    const q = (document.getElementById('camSearch').value || '').toLowerCase();
+    document.querySelectorAll('.cam-row').forEach(row => {
+      const ip     = row.dataset.ip || '';
+      const num    = (row.dataset.num  || '').toLowerCase();
+      const name   = (row.dataset.name || '').toLowerCase();
+      const status = row.dataset.status || 'offline';
+      const lat    = parseInt(row.dataset.latency || '0', 10);
+
+      let show = true;
+      if (activeFilter === 'offline') show = status === 'offline';
+      if (activeFilter === 'slow')    show = status === 'online' && lat > 100;
+      if (q) show = show && (num.includes(q) || name.includes(q) || ip.includes(q));
+      row.style.display = show ? '' : 'none';
+    });
+
+    // Hide location sections where all cam-rows are hidden
+    document.querySelectorAll('.loc-section').forEach(sec => {
+      const visible = [...sec.querySelectorAll('.cam-row')].some(r => r.style.display !== 'none');
+      sec.style.display = visible ? '' : 'none';
+    });
+  }
+
+  // Update data attributes on status updates so filter stays live
+  function updateRowStatus(ip, status, latency) {
+    document.querySelectorAll(`.cam-row[data-ip="${ip}"]`).forEach(row => {
+      row.dataset.status  = status;
+      row.dataset.latency = latency ?? 0;
+    });
+    applyFilter();
+  }
+
+  // Bulk selection
+  function toggleSelectCam(ip, checkbox) {
+    if (checkbox.checked) selectedIPs.add(ip);
+    else selectedIPs.delete(ip);
+    updateBulkUI();
+  }
+
+  function clearSelection() {
+    selectedIPs.clear();
+    document.querySelectorAll('.cam-check').forEach(cb => { cb.checked = false; });
+    updateBulkUI();
+  }
+
+  function updateBulkUI() {
+    const n = selectedIPs.size;
+    const show = n > 0;
+    document.getElementById('selCount').textContent = `${n} selected`;
+    document.getElementById('selCount').style.display = show ? '' : 'none';
+    document.getElementById('bulkCommand').style.display = show ? '' : 'none';
+    document.getElementById('bulkApplyBtn').style.display = show ? '' : 'none';
+    document.getElementById('clearSelBtn').style.display = show ? '' : 'none';
+  }
+
+  async function applyBulk() {
+    const action = document.getElementById('bulkCommand').value;
+    if (!action || !selectedIPs.size) return;
+
+    const commandMap = {
+      home:   { type: 'move', action: 'home' },
+      scene1: { type: 'scene', action: 'recall', value: 1 },
+      scene2: { type: 'scene', action: 'recall', value: 2 },
+      scene3: { type: 'scene', action: 'recall', value: 3 },
+    };
+    const command = commandMap[action];
+    if (!command) return alert('Unknown action: ' + action);
+
+    if (!confirm(`Send "${action}" to ${selectedIPs.size} camera(s)?`)) return;
+
+    const r = await fetch('/api/cameras/bulk/command', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ ips: [...selectedIPs], controller: 'panasonic', camera: 'panasonic', command }),
+    });
+    const d = await r.json();
+    const failed = Object.entries(d.results || {}).filter(([, v]) => v.error);
+    alert(`Sent to ${d.sent_to} cameras.${failed.length ? ' Failures: ' + failed.map(([ip]) => ip).join(', ') : ''}`);
+    clearSelection();
+  }
+
   window.addEventListener('DOMContentLoaded', () => {
     document.body.classList.add('ready');
     const u = localStorage.getItem("camUser");
     if (u) document.getElementById('userDisplay').textContent = u;
 
+    setFilter(activeFilter);  // restore saved filter
     fetch('/update_models').then(() => loadLocations());
 
     // Status WebSocket (backup in case ws.js connectStatusWS fires before updateCameraStatus is defined)

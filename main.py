@@ -15,11 +15,11 @@ from app.db import init_db, get_session
 from app.db_models import Camera
 from app.log import logger
 from app.services.inventory import import_csv_to_db, load_from_db
-from app.services.status import periodic_status_update
+from app.services.status import periodic_status_update, fast_recovery_poll
 from app.services import swp08 as swp08_svc
 from app.services import emberplus as emberplus_svc
 from app.services import tsl as tsl_svc
-from app.routes import auth, cameras, inventory, scenes, system, discovery, bmd, routing
+from app.routes import auth, cameras, inventory, scenes, system, discovery, bmd, routing, monitoring
 
 
 @asynccontextmanager
@@ -38,6 +38,7 @@ async def lifespan(app: FastAPI):
 
     load_from_db()
     asyncio.create_task(periodic_status_update())
+    asyncio.create_task(fast_recovery_poll())
 
     # ── Routing protocols (start only when configured) ───────────────────────
     from sqlmodel import select as sql_select
@@ -95,6 +96,7 @@ app.include_router(system.router)
 app.include_router(discovery.router)
 app.include_router(bmd.router)
 app.include_router(routing.router)
+app.include_router(monitoring.router)
 
 
 @app.exception_handler(WebSocketDisconnect)

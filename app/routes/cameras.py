@@ -119,6 +119,47 @@ async def trigger_lrc(payload: dict):
     return result
 
 
+@router.post("/api/cameras/bulk/command")
+async def bulk_command(data: dict):
+    """
+    Send the same command to multiple cameras concurrently.
+
+    Body: {
+      "ips":        ["192.168.1.101", ...],
+      "controller": "panasonic",
+      "camera":     "panasonic",
+      "command":    {"type": "scene", "action": "recall", "value": 1}
+    }
+    Returns per-IP success/failure map.
+    """
+    ips        = data.get("ips", [])
+    controller = data.get("controller", "panasonic")
+    camera     = data.get("camera", "panasonic")
+    command    = data.get("command", {})
+
+    if not ips or not command:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=400, detail="ips and command are required")
+
+    async def _send(ip: str) -> tuple[str, dict]:
+        payload = {"ip": ip, "controller": controller, "camera": camera, "command": command}
+        result = await route_command(payload)
+        return ip, result
+
+    results = await asyncio.gather(*[_send(ip) for ip in ips], return_exceptions=True)
+
+    output: dict = {}
+    for item in results:
+        if isinstance(item, Exception):
+            output[str(item)] = {"error": str(item)}
+        else:
+            ip, result = item
+            output[ip] = result
+
+    log_event("BULK_COMMAND", f"{len(ips)} cameras — {command}")
+    return {"results": output, "sent_to": len(ips)}
+
+
 @router.websocket("/ws/status")
 async def ws_status(websocket: WebSocket):
     await websocket.accept()

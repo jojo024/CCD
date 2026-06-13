@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>CCD — Snapshots</title>
+  <script>(function(){ if (localStorage.getItem('darkMode') === 'false') document.documentElement.classList.add('light'); })();</script>
+  <link rel="stylesheet" href="/static/css/tokens.css"/>
+  <link rel="stylesheet" href="/static/css/app.css"/>
+  <script type="module">
+    import { setupDarkMode, toggleDarkMode } from '/static/theme.js';
+    import { connectStatusWS } from '/static/ws.js';
+    setupDarkMode();
+    window.toggleDarkMode = toggleDarkMode;
+    connectStatusWS(onStatusUpdate);
+  </script>
+  <style>
+    .snap-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:0.75rem; }
+    .snap-tile {
+      background:var(--surface); border:2px solid var(--border); border-radius:8px;
+      overflow:hidden; cursor:pointer; transition:border-color 0.2s, box-shadow 0.2s;
+      position:relative;
+    }
+    .snap-tile:hover { border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-glow); }
+    .snap-tile.pgm { border-color:#ef4444; box-shadow:0 0 0 2px rgba(239,68,68,.3); }
+    .snap-tile.pvw { border-color:#22c55e; box-shadow:0 0 0 2px rgba(34,197,94,.3); }
+    .snap-tile.offline { opacity:0.45; }
+    .snap-img { width:100%; aspect-ratio:16/9; object-fit:cover; display:block; background:var(--surface-3); }
+    .snap-label {
+      position:absolute; bottom:0; left:0; right:0;
+      background:linear-gradient(transparent,rgba(0,0,0,.75));
+      padding:0.5rem 0.5rem 0.35rem;
+      display:flex; align-items:center; justify-content:space-between;
+    }
+    .snap-num { font-size:0.85rem; font-weight:700; color:#fff; }
+    .snap-loc { font-size:0.7rem; color:rgba(255,255,255,.7); }
+    .snap-age { font-size:0.65rem; color:rgba(255,255,255,.5); }
+    .snap-status-dot { width:8px; height:8px; border-radius:50%; margin-right:4px; flex-shrink:0; }
+    .tally-pip { position:absolute; top:6px; right:6px; padding:2px 6px; border-radius:4px; font-size:0.65rem; font-weight:800; }
+    .tally-pip.pgm { background:#ef4444; color:#fff; }
+    .tally-pip.pvw { background:#22c55e; color:#000; }
+    .no-snap { width:100%; aspect-ratio:16/9; display:flex; align-items:center; justify-content:center; background:var(--surface-2); color:var(--text-dim); font-size:0.75rem; }
+    /* Expand modal */
+    #expandModal { position:fixed;inset:0;background:rgba(0,0,0,.88);display:none;align-items:center;justify-content:center;z-index:300; }
+    #expandModal.open { display:flex; }
+    #expandModal img { max-width:90vw;max-height:88vh;border-radius:8px; }
+    #expandLabel { position:absolute;top:1rem;left:50%;transform:translateX(-50%);color:#fff;font-size:0.9rem;font-weight:600; }
+  </style>
+</head>
+<body>
+
+<nav class="ccd-nav">
+  <a href="/" class="nav-brand"><span class="nav-brand-dot"></span>CCD</a>
+  <div class="nav-links">
+    <a href="/" class="nav-link">Dashboard</a>
+    <a href="/heatmap" class="nav-link">Heatmap</a>
+    <a href="/snapshots" class="nav-link active">Snapshots</a>
+    <a href="/camera_settings" class="nav-link">Settings</a>
+    <a href="/edit_csv" class="nav-link">Inventory</a>
+    <a href="/static/scene_settings.html" class="nav-link">Scenes</a>
+    <a href="/discovery" class="nav-link">Discovery</a>
+    <a href="/routing" class="nav-link">Routing</a>
+    <a href="/monitoring" class="nav-link">Monitoring</a>
+  </div>
+  <div class="nav-actions">
+    <span id="progressLabel" style="font-size:0.75rem;color:var(--text-muted);"></span>
+    <button class="btn btn-ghost btn-sm" onclick="restartCycle()" style="margin-left:0.5rem;">↺ Restart</button>
+    <button class="nav-icon-btn" onclick="toggleDarkMode()" title="Toggle theme">🌙</button>
+  </div>
+</nav>
+
+<div class="ccd-page" style="max-width:none;">
+  <div class="snap-grid" id="grid"></div>
+</div>
+
+<!-- Expand modal -->
+<div id="expandModal" onclick="closeExpand()">
+  <span id="expandLabel"></span>
+  <img id="expandImg" src="" alt=""/>
+</div>
+
+<script>
+let cameras = [];       // [{number, url, location, hasSnapshot}]
+let statusCache = {};   // ip -> {status, latency}
+let tallyCache = {};    // ip -> {pgm, pvw}
+let snapAge = {};       // ip -> Date
+let cycleIdx = 0;
+const BATCH = 5;        // cameras fetched per tick
+const TICK_MS = 5000;   // ms between batches
+
+function onStatusUpdate(data) {
+  statusCache = {};
+  for (const [ip, info] of Object.entries(data)) {
+    statusCache[ip] = info;
+  }
+  refreshTileStates();
+}
+
+async function loadCameras() {
+  const r = await fetch('/locations');
+  const loc = await r.json();
+  cameras = [];
+  for (const [location, cams] of Object.entries(loc)) {
+    for (const cam of cams) {
+      cameras.push({ number: cam.number, url: cam.url, location, hasSnapshot: cam.camera_type === 'panasonic' });
+    }
+  }
+  // Sort by number numerically
+  cameras.sort((a, b) => (parseInt(a.number)||0) - (parseInt(b.number)||0));
+  buildGrid();
+  fetchTally();
+}
+
+async function fetchTally() {
+  try {
+    const r = await fetch('/api/routing/tally');
+    if (r.ok) tallyCache = await r.json();
+    refreshTileStates();
+  } catch(_) {}
+  setTimeout(fetchTally, 5000);
+}
+
+function buildGrid() {
+  const grid = document.getElementById('grid');
+  grid.innerHTML = '';
+  for (const cam of cameras) {
+    const tile = document.createElement('div');
+    tile.className = 'snap-tile';
+    tile.id = `tile-${cam.url}`;
+    tile.onclick = () => expandTile(cam);
+    tile.innerHTML = `
+      <div class="no-snap" id="img-wrap-${cam.url}">
+        <span style="color:var(--text-dim);">${cam.hasSnapshot ? 'pending…' : 'no snapshot'}</span>
+      </div>
+      <div class="snap-label">
+        <div style="display:flex;align-items:center;">
+          <div class="snap-status-dot" id="dot-${cam.url}" style="background:var(--text-dim);"></div>
+          <div>
+            <div class="snap-num">${cam.number}</div>
+            <div class="snap-loc">${cam.location}</div>
+          </div>
+        </div>
+        <div class="snap-age" id="age-${cam.url}"></div>
+      </div>
+    `;
+    grid.appendChild(tile);
+  }
+}
+
+function refreshTileStates() {
+  for (const cam of cameras) {
+    const tile = document.getElementById(`tile-${cam.url}`);
+    if (!tile) continue;
+    const st = statusCache[cam.url] || {};
+    const tally = tallyCache[cam.url] || {};
+
+    // Status dot
+    const dot = document.getElementById(`dot-${cam.url}`);
+    if (dot) {
+      const online = st.status === 'online';
+      dot.style.background = online ? 'var(--success)' : 'var(--danger)';
+    }
+
+    // Tile border based on tally
+    tile.className = 'snap-tile';
+    if (tally.pgm) tile.classList.add('pgm');
+    else if (tally.pvw) tile.classList.add('pvw');
+    if (st.status === 'offline') tile.classList.add('offline');
+
+    // Tally pip
+    let pip = tile.querySelector('.tally-pip');
+    if (tally.pgm || tally.pvw) {
+      if (!pip) { pip = document.createElement('div'); pip.className = 'tally-pip'; tile.insertBefore(pip, tile.firstChild); }
+      pip.className = `tally-pip ${tally.pgm ? 'pgm' : 'pvw'}`;
+      pip.textContent = tally.pgm ? 'PGM' : 'PVW';
+    } else if (pip) {
+      pip.remove();
+    }
+  }
+}
+
+// Round-robin snapshot fetcher
+async function fetchNextBatch() {
+  const snapshot_cams = cameras.filter(c => c.hasSnapshot && statusCache[c.url]?.status === 'online');
+  if (!snapshot_cams.length) { setTimeout(fetchNextBatch, TICK_MS); return; }
+
+  if (cycleIdx >= snapshot_cams.length) cycleIdx = 0;
+  const batch = snapshot_cams.slice(cycleIdx, cycleIdx + BATCH);
+  cycleIdx += BATCH;
+
+  const total = snapshot_cams.length;
+  document.getElementById('progressLabel').textContent = `${Math.min(cycleIdx, total)}/${total} refreshed`;
+
+  await Promise.allSettled(batch.map(cam => fetchSnapshot(cam)));
+  setTimeout(fetchNextBatch, TICK_MS);
+}
+
+async function fetchSnapshot(cam) {
+  try {
+    const r = await fetch(`/snapshot/${cam.url}`, { signal: AbortSignal.timeout(4000) });
+    if (!r.ok) return;
+    const blob = await r.blob();
+    const url = URL.createObjectURL(blob);
+
+    const wrap = document.getElementById(`img-wrap-${cam.url}`);
+    if (!wrap) return;
+
+    // Replace placeholder with image
+    const old = wrap.querySelector('img');
+    const img = old || document.createElement('img');
+    img.className = 'snap-img';
+    img.src = url;
+    img.alt = cam.number;
+    if (!old) wrap.innerHTML = '';
+    if (!old) wrap.appendChild(img);
+
+    snapAge[cam.url] = new Date();
+    const ageEl = document.getElementById(`age-${cam.url}`);
+    if (ageEl) ageEl.textContent = 'just now';
+  } catch(_) {}
+}
+
+// Update age labels every 30s
+function updateAges() {
+  for (const cam of cameras) {
+    const el = document.getElementById(`age-${cam.url}`);
+    if (!el || !snapAge[cam.url]) continue;
+    const secs = Math.round((Date.now() - snapAge[cam.url]) / 1000);
+    if (secs < 60) el.textContent = `${secs}s ago`;
+    else el.textContent = `${Math.round(secs/60)}m ago`;
+  }
+}
+setInterval(updateAges, 10000);
+
+// Expand
+function expandTile(cam) {
+  const img = document.querySelector(`#img-wrap-${cam.url} img`);
+  if (!img) return;
+  document.getElementById('expandImg').src = img.src;
+  document.getElementById('expandLabel').textContent = `#${cam.number} — ${cam.location} (${cam.url})`;
+  document.getElementById('expandModal').classList.add('open');
+}
+function closeExpand() { document.getElementById('expandModal').classList.remove('open'); }
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeExpand(); });
+
+function restartCycle() { cycleIdx = 0; document.getElementById('progressLabel').textContent = ''; }
+
+loadCameras().then(() => { fetchNextBatch(); });
+</script>
+</body>
+</html>

@@ -60,7 +60,8 @@ app/services/
   discovery.py         3-strategy scanner (mDNS / DHCP / CIDR) + pending queue
   swp08.py             SW-P08 asyncio TCP client (DLE framing, take, interrogate, auto-reconnect)
   emberplus.py         Ember+ bridge — manages Node.js subprocess (bridge/emberplus_bridge.js)
-  tsl.py               TSL UMD v3.1 + v5.0 UDP tally receiver
+  tsl.py               TSL UMD v3.1 + v5.0 UDP tally receiver; writes CameraEvent on tally transitions
+  alerts.py            Webhook alert service — fires on camera online/offline transitions
 app/routes/
   auth.py              POST /login, /logout
   cameras.py           camera control, status, WebSocket endpoints
@@ -70,13 +71,16 @@ app/routes/
   discovery.py         /api/discovery/* (settings, scan, pending, approve, dismiss)
   bmd.py               /api/bmd/{ip}/extended, /api/bmd/{ip}/record
   routing.py           /api/routing/* (status, settings, take, interrogate, tally)
+  monitoring.py        /api/monitoring/* (events, uptime, most-used, fleet summary, timeline)
 bridge/
   emberplus_bridge.js  Node.js Ember+ client (node-emberplus); JSON IPC with Python
   package.json         node-emberplus ^2.6.0 dependency
 static/
   discovery.html       discovery config + pending approval UI
   routing.html         routing protocol config + live crosspoint + tally status
-  index.html           main dashboard
+  monitoring.html      health dashboard: fleet stats, most-used cameras (by PGM tally time), worst uptime, event timeline
+  snapshots.html       rotating snapshot grid (5 cameras/5s, tally-aware borders, click to expand)
+  index.html           main dashboard (with filter/search bar + bulk command select)
   settings.html        format / time sync / scene settings
   edit.html            in-browser camera inventory editor
   heatmap.html         full-page camera status grid

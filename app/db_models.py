@@ -1,3 +1,4 @@
+import time
 from typing import Optional
 from sqlmodel import Field, SQLModel
 
@@ -18,6 +19,26 @@ CAM_TYPE_TO_DRIVER: dict[str, str] = {
     "MICRO": "blackmagic", # BMD Studio Camera Micro (future)
     "BMD": "blackmagic",
 }
+
+
+class CameraEvent(SQLModel, table=True):
+    """
+    Persistent log of camera state transitions and tally events.
+    Used for uptime calculation, incident history, and most-used ranking.
+
+    event_type values:
+      online          — camera responded to ping after being offline (or first seen)
+      offline         — camera stopped responding (after FAILURE_THRESHOLD pings)
+      tally_pgm_on    — TSL: camera PGM tally activated
+      tally_pgm_off   — TSL: camera PGM tally deactivated
+      tally_pvw_on    — TSL: camera PVW tally activated
+      tally_pvw_off   — TSL: camera PVW tally deactivated
+    """
+    id: Optional[int] = Field(default=None, primary_key=True)
+    ip: str = Field(index=True)
+    event_type: str = Field(index=True)
+    ts: float = Field(default_factory=time.time, index=True)
+    extra: str = ""   # JSON — latency for online events, label for tally events
 
 
 class Camera(SQLModel, table=True):

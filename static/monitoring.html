@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>CCD — Monitoring</title>
+  <script>(function(){ if (localStorage.getItem('darkMode') === 'false') document.documentElement.classList.add('light'); })();</script>
+  <link rel="stylesheet" href="/static/css/tokens.css"/>
+  <link rel="stylesheet" href="/static/css/app.css"/>
+  <script type="module">
+    import { setupDarkMode, toggleDarkMode } from '/static/theme.js';
+    setupDarkMode();
+    window.toggleDarkMode = toggleDarkMode;
+  </script>
+  <style>
+    .section-title { font-size:0.8rem; font-weight:700; letter-spacing:0.07em; text-transform:uppercase; color:var(--text-muted); margin-bottom:0.875rem; }
+    table.mt { width:100%; border-collapse:collapse; font-size:0.82rem; }
+    table.mt th { background:var(--surface-2); color:var(--text-muted); font-size:0.72rem; font-weight:600; text-transform:uppercase; letter-spacing:0.05em; padding:0.4rem 0.75rem; text-align:left; border-bottom:1px solid var(--border); }
+    table.mt td { padding:0.45rem 0.75rem; border-bottom:1px solid var(--border-dim); }
+    table.mt tr:last-child td { border-bottom:none; }
+    .bar-wrap { height:6px; background:var(--surface-3); border-radius:3px; overflow:hidden; min-width:80px; }
+    .bar { height:100%; border-radius:3px; transition:width 0.4s; }
+    .badge-pgm { background:rgba(239,68,68,.18); color:#f87171; padding:1px 7px; border-radius:4px; font-size:0.75rem; font-weight:700; white-space:nowrap; }
+    .badge-pvw { background:rgba(34,197,94,.15); color:#4ade80; padding:1px 7px; border-radius:4px; font-size:0.75rem; font-weight:700; white-space:nowrap; }
+    .evt-online  { color:var(--success); }
+    .evt-offline { color:var(--danger); }
+    .evt-tally   { color:var(--warning); }
+    .period-btn { padding:0.25rem 0.7rem; border-radius:5px; font-size:0.8rem; border:1px solid var(--border); background:none; color:var(--text-muted); cursor:pointer; transition:background 0.12s,color 0.12s; }
+    .period-btn.active { background:var(--accent-glow); color:var(--accent-2); border-color:var(--accent); }
+    .card { background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:1.25rem; margin-bottom:1rem; }
+    .empty { color:var(--text-muted); font-size:0.875rem; }
+  </style>
+</head>
+<body>
+
+<nav class="ccd-nav">
+  <a href="/" class="nav-brand"><span class="nav-brand-dot"></span>CCD</a>
+  <div class="nav-links">
+    <a href="/" class="nav-link">Dashboard</a>
+    <a href="/heatmap" class="nav-link">Heatmap</a>
+    <a href="/snapshots" class="nav-link">Snapshots</a>
+    <a href="/camera_settings" class="nav-link">Settings</a>
+    <a href="/edit_csv" class="nav-link">Inventory</a>
+    <a href="/static/scene_settings.html" class="nav-link">Scenes</a>
+    <a href="/discovery" class="nav-link">Discovery</a>
+    <a href="/routing" class="nav-link">Routing</a>
+    <a href="/monitoring" class="nav-link active">Monitoring</a>
+  </div>
+  <div class="nav-actions">
+    <button class="nav-icon-btn" onclick="toggleDarkMode()" title="Toggle theme">🌙</button>
+  </div>
+</nav>
+
+<div class="ccd-page" style="max-width:1200px;">
+
+  <!-- Period selector -->
+  <div style="display:flex;align-items:center;gap:0.5rem;margin-bottom:1.25rem;">
+    <span style="font-size:0.8rem;color:var(--text-muted);margin-right:0.25rem;">Period:</span>
+    <button class="period-btn active" data-period="24h" onclick="setPeriod('24h')">24h</button>
+    <button class="period-btn" data-period="7d"  onclick="setPeriod('7d')">7 days</button>
+    <button class="period-btn" data-period="30d" onclick="setPeriod('30d')">30 days</button>
+    <div style="flex:1"></div>
+    <button class="btn btn-ghost btn-sm" onclick="loadAll()">↻ Refresh</button>
+  </div>
+
+  <!-- Fleet stats row -->
+  <div id="fleetStats" style="display:flex;gap:0.75rem;flex-wrap:wrap;margin-bottom:1.25rem;"></div>
+
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem;">
+
+    <!-- Most used cameras (left) -->
+    <div class="card">
+      <div class="section-title">Most used cameras — by PGM tally time</div>
+      <div id="mostUsed"><div class="empty">Loading…</div></div>
+    </div>
+
+    <!-- Worst uptime (right) -->
+    <div class="card">
+      <div class="section-title">Worst uptime cameras</div>
+      <div id="worstCameras"><div class="empty">Loading…</div></div>
+    </div>
+
+  </div>
+
+  <!-- Event timeline -->
+  <div class="card">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.75rem;">
+      <div class="section-title" style="margin-bottom:0;">Event timeline</div>
+      <select id="timelineHours" onchange="loadTimeline()" class="ccd-input" style="width:auto;font-size:0.8rem;">
+        <option value="6">Last 6h</option>
+        <option value="24" selected>Last 24h</option>
+        <option value="72">Last 3d</option>
+      </select>
+    </div>
+    <div id="timeline"><div class="empty">Loading…</div></div>
+  </div>
+
+</div>
+
+<script>
+let currentPeriod = '24h';
+
+function setPeriod(p) {
+  currentPeriod = p;
+  document.querySelectorAll('.period-btn').forEach(b => b.classList.toggle('active', b.dataset.period === p));
+  loadFleet();
+  loadMostUsed();
+  loadWorst();
+}
+
+// ── Fleet stats ────────────────────────────────────────────────────────────────
+async function loadFleet() {
+  const r = await fetch(`/api/monitoring/fleet?period=${currentPeriod}`);
+  if (!r.ok) return;
+  const d = await r.json();
+  const el = document.getElementById('fleetStats');
+  el.innerHTML = `
+    <div class="stat-chip"><span class="stat-value">${d.total_cameras}</span><span class="stat-label">Cameras</span></div>
+    <div class="stat-chip"><span class="stat-value" style="color:var(--success)">${d.online}</span><span class="stat-label">Online</span></div>
+    <div class="stat-chip"><span class="stat-value" style="color:${d.offline>0?'var(--danger)':'var(--success)'}">${d.offline}</span><span class="stat-label">Offline</span></div>
+    <div class="stat-chip"><span class="stat-value">${d.online_pct}%</span><span class="stat-label">Uptime</span></div>
+    <div class="stat-chip"><span class="stat-value">${d.mean_latency_ms ?? '—'}ms</span><span class="stat-label">Mean latency</span></div>
+    <div class="stat-chip"><span class="stat-value" style="color:${d.incidents_in_period>0?'var(--warning)':'var(--success)'}">${d.incidents_in_period}</span><span class="stat-label">Incidents</span></div>
+    <div class="stat-chip"><span class="stat-value" style="color:var(--accent-2)">${d.total_pgm_human}</span><span class="stat-label">Total PGM time</span></div>
+  `;
+}
+
+// ── Most used ─────────────────────────────────────────────────────────────────
+async function loadMostUsed() {
+  const r = await fetch(`/api/monitoring/most-used?period=${currentPeriod}&limit=15`);
+  if (!r.ok) { document.getElementById('mostUsed').innerHTML = '<div class="empty">Error loading data.</div>'; return; }
+  const data = await r.json();
+  const el = document.getElementById('mostUsed');
+  if (!data.length) { el.innerHTML = '<div class="empty">No tally data recorded yet.</div>'; return; }
+
+  const maxPgm = Math.max(...data.map(c => c.pgm_seconds), 1);
+  el.innerHTML = `<table class="mt">
+    <thead><tr><th>#</th><th>Camera</th><th>Location</th><th>PGM time</th><th>PVW time</th><th></th></tr></thead>
+    <tbody>${data.map((c, i) => `<tr>
+      <td style="color:var(--text-muted);font-size:0.75rem;">${i+1}</td>
+      <td><strong>${c.number || '—'}</strong></td>
+      <td style="color:var(--text-muted);">${c.location}</td>
+      <td>
+        <span class="badge-pgm">${c.pgm_time_human}</span>
+      </td>
+      <td><span class="badge-pvw">${c.pvw_time_human}</span></td>
+      <td style="min-width:80px;">
+        <div class="bar-wrap"><div class="bar" style="width:${Math.round(c.pgm_seconds/maxPgm*100)}%;background:var(--danger);"></div></div>
+      </td>
+    </tr>`).join('')}</tbody>
+  </table>`;
+}
+
+// ── Worst uptime ──────────────────────────────────────────────────────────────
+async function loadWorst() {
+  const r = await fetch(`/api/monitoring/worst-cameras?period=${currentPeriod}&limit=15`);
+  if (!r.ok) { document.getElementById('worstCameras').innerHTML = '<div class="empty">Error.</div>'; return; }
+  const data = await r.json();
+  const el = document.getElementById('worstCameras');
+  if (!data.length) { el.innerHTML = '<div class="empty">No outage data recorded yet.</div>'; return; }
+
+  el.innerHTML = `<table class="mt">
+    <thead><tr><th>Camera</th><th>Location</th><th>Uptime</th><th>Incidents</th><th></th></tr></thead>
+    <tbody>${data.map(c => {
+      const pct = c.uptime_pct;
+      const col = pct >= 99 ? 'var(--success)' : pct >= 95 ? 'var(--warning)' : 'var(--danger)';
+      return `<tr>
+        <td><strong>${c.number || '—'}</strong> <span style="font-size:0.75rem;color:var(--text-muted);font-family:monospace;">${c.ip}</span></td>
+        <td style="color:var(--text-muted);">${c.location}</td>
+        <td style="color:${col};font-weight:600;">${pct}%</td>
+        <td>${c.incidents}</td>
+        <td style="min-width:80px;">
+          <div class="bar-wrap"><div class="bar" style="width:${pct}%;background:${col};"></div></div>
+        </td>
+      </tr>`;
+    }).join('')}</tbody>
+  </table>`;
+}
+
+// ── Timeline ──────────────────────────────────────────────────────────────────
+async function loadTimeline() {
+  const hours = document.getElementById('timelineHours').value;
+  const r = await fetch(`/api/monitoring/timeline?hours=${hours}&limit=200`);
+  if (!r.ok) { document.getElementById('timeline').innerHTML = '<div class="empty">Error.</div>'; return; }
+  const data = await r.json();
+  const el = document.getElementById('timeline');
+  if (!data.length) { el.innerHTML = '<div class="empty">No events in this window.</div>'; return; }
+
+  function evtClass(t) {
+    if (t === 'online') return 'evt-online';
+    if (t === 'offline') return 'evt-offline';
+    return 'evt-tally';
+  }
+  function evtLabel(t) {
+    const map = { online:'▲ online', offline:'▼ offline', tally_pgm_on:'● PGM on', tally_pgm_off:'○ PGM off', tally_pvw_on:'● PVW on', tally_pvw_off:'○ PVW off' };
+    return map[t] || t;
+  }
+
+  el.innerHTML = `<div style="max-height:400px;overflow-y:auto;">
+    <table class="mt">
+      <thead><tr><th>Time</th><th>Camera</th><th>Location</th><th>Event</th></tr></thead>
+      <tbody>${data.map(e => `<tr>
+        <td style="font-family:monospace;font-size:0.78rem;white-space:nowrap;">${new Date(e.ts*1000).toLocaleTimeString()}</td>
+        <td><strong>${e.number || '—'}</strong> <span style="font-size:0.75rem;color:var(--text-muted);">${e.ip}</span></td>
+        <td style="color:var(--text-muted);">${e.location}</td>
+        <td class="${evtClass(e.event_type)}" style="font-size:0.8rem;font-weight:600;">${evtLabel(e.event_type)}</td>
+      </tr>`).join('')}</tbody>
+    </table>
+  </div>`;
+}
+
+function loadAll() {
+  loadFleet();
+  loadMostUsed();
+  loadWorst();
+  loadTimeline();
+}
+
+loadAll();
+setInterval(loadAll, 30000);
+</script>
+</body>
+</html>

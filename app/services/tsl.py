@@ -131,6 +131,21 @@ def _parse_v50(data: bytes) -> None:
         offset += _V50_DISPLAY
 
 
+def _write_tally_event(ip: str, event_type: str, label: str) -> None:
+    """Persist a tally state change to CameraEvent."""
+    import json as _json
+    from app.db import get_session
+    from app.db_models import CameraEvent
+    import time as _time
+    try:
+        with get_session() as session:
+            session.add(CameraEvent(ip=ip, event_type=event_type, ts=_time.time(),
+                                    extra=_json.dumps({"label": label})))
+            session.commit()
+    except Exception as e:
+        logger.warning(f"tsl: failed to write event {event_type} for {ip}: {e}")
+
+
 def _apply(address: int, pgm: bool, pvw: bool,
            tally3: bool, tally4: bool, label: str, version: str) -> None:
     cam_ip = state.tally_address_map.get(address)
@@ -138,6 +153,16 @@ def _apply(address: int, pgm: bool, pvw: bool,
               "label": label, "address": address}
 
     if cam_ip:
+        old = state.tally_state.get(cam_ip, {})
+
+        # C: record PGM transitions for most-used ranking
+        if pgm != old.get("pgm", False):
+            _write_tally_event(cam_ip, "tally_pgm_on" if pgm else "tally_pgm_off", label)
+
+        # C: record PVW transitions
+        if pvw != old.get("pvw", False):
+            _write_tally_event(cam_ip, "tally_pvw_on" if pvw else "tally_pvw_off", label)
+
         state.tally_state[cam_ip] = entry
         logger.debug(f"tsl {version}: addr={address} → {cam_ip}  pgm={pgm} pvw={pvw} label={label!r}")
     else:

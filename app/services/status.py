@@ -1,4 +1,17 @@
+"""
+Camera status polling service.
+
+Improvements over baseline:
+  B — Adaptive polling: a separate 2s loop hammers offline cameras so recovery
+      is detected in <2s instead of up to 10s.
+  C — CameraEvent writes: every online/offline transition is persisted to the DB.
+  D — Delta broadcast: WebSocket sends only changed entries, not the full fleet.
+  A — Alert fire: webhook fired on every transition via app/services/alerts.py.
+"""
+
 import asyncio
+import json
+import time as _time
 from datetime import datetime
 
 import app.state as state
@@ -7,18 +20,44 @@ from app.config import CAMERA_STATUS_TTL, CAMERA_INFO_TTL, CAMERA_POLL_INTERVAL,
 from app.log import log_event
 
 
-async def _poll_camera(ip: str, camera_type: str) -> tuple[str, str, int | None]:
+# ── Event persistence ─────────────────────────────────────────────────────────
+
+def _write_event(ip: str, event_type: str, extra: dict | None = None) -> None:
+    """Persist a camera state transition to CameraEvent. Synchronous — SQLite is fast."""
+    from app.db import get_session
+    from app.db_models import CameraEvent
+    try:
+        with get_session() as session:
+            session.add(CameraEvent(
+                ip=ip,
+                event_type=event_type,
+                ts=_time.time(),
+                extra=json.dumps(extra or {}),
+            ))
+            session.commit()
+    except Exception as e:
+        log_event("EVENT_WRITE_ERROR", f"{ip} {event_type}: {e}")
+
+
+# ── Core poll ─────────────────────────────────────────────────────────────────
+
+async def _poll_camera(
+    ip: str,
+    camera_type: str,
+    bypass_cache: bool = False,
+) -> tuple[str, str, int | None]:
     """
-    Ping one camera, respect the short-TTL status cache, and track failure counts.
+    Ping one camera and update caches.
+    bypass_cache=True skips the TTL check — used by the fast recovery loop.
     Returns (ip, status_str, latency_ms).
     """
-    import time
     now = datetime.now().timestamp()
 
-    async with state.status_lock:
-        cached = state.status_cache.get(ip)
-        if cached and now - cached[1] < CAMERA_STATUS_TTL:
-            return ip, cached[0], cached[2]
+    if not bypass_cache:
+        async with state.status_lock:
+            cached = state.status_cache.get(ip)
+            if cached and now - cached[1] < CAMERA_STATUS_TTL:
+                return ip, cached[0], cached[2]
 
     try:
         driver = get_driver(camera_type)
@@ -42,21 +81,38 @@ async def _poll_camera(ip: str, camera_type: str) -> tuple[str, str, int | None]
     return ip, status, latency
 
 
-async def broadcast_status(status_data: dict) -> None:
-    payload = {"type": "status", "data": status_data}
+# ── Broadcast (D: delta only) ─────────────────────────────────────────────────
+
+async def broadcast_status(status_data: dict, delta_only: bool = False) -> None:
+    """
+    Send status to all connected WebSocket clients.
+    When delta_only=True, only entries that differ from last_sent_status are sent.
+    New connections always receive the full snapshot (handled in ws_status handler).
+    """
+    if delta_only:
+        payload_data = {
+            ip: data
+            for ip, data in status_data.items()
+            if data != state.last_sent_status.get(ip)
+        }
+        if not payload_data:
+            return
+    else:
+        payload_data = status_data
+
+    msg = {"type": "status", "data": payload_data}
     for ws in state.status_clients.copy():
         try:
             await ws.send_json({"type": "ping"})
-            await ws.send_json(payload)
+            await ws.send_json(msg)
         except Exception:
             state.status_clients.discard(ws)
 
 
+# ── Info fetch ────────────────────────────────────────────────────────────────
+
 async def fetch_camera_info(ip: str, camera_type: str = "panasonic") -> tuple[str, str, str, str]:
-    """
-    Returns (model, title, version, fmt). Caches results for CAMERA_INFO_TTL seconds.
-    Uses the driver for the actual HTTP calls so camera-type-specific logic is encapsulated.
-    """
+    """Returns (model, title, version, fmt). Caches for CAMERA_INFO_TTL seconds."""
     now = datetime.now().timestamp()
     cached = state.camera_info_cache.get(ip)
     if cached and now - cached["timestamp"] < CAMERA_INFO_TTL:
@@ -95,8 +151,10 @@ async def update_models() -> dict:
     return {"status": "updated", "locations": state.location_map}
 
 
+# ── Full poll cycle ───────────────────────────────────────────────────────────
+
 async def async_camera_status() -> dict:
-    """Poll all cameras, update caches, broadcast changes over WebSocket."""
+    """Poll all cameras, update caches, broadcast delta, fire alerts and write events."""
     tasks = [
         _poll_camera(cam["url"], cam.get("camera_type", "panasonic"))
         for cams in state.location_map.values()
@@ -107,6 +165,7 @@ async def async_camera_status() -> dict:
     for ip, status, latency in results:
         state.camera_status_cache[ip] = {"status": status, "latency": latency}
 
+    # Build full status payload
     status_data: dict = {}
     for loc, cams in state.location_map.items():
         for cam in cams:
@@ -121,21 +180,95 @@ async def async_camera_status() -> dict:
                 "model": cam.get("model", ""),
             }
 
-    if status_data != state.last_sent_status:
-        for ip, new_info in status_data.items():
-            old_info = state.last_sent_status.get(ip)
-            if old_info and new_info["status"] != old_info["status"]:
-                log_event(
-                    "CAMERA_STATUS_CHANGE",
-                    f"{ip} changed from {old_info['status']} to {new_info['status']}",
-                )
-        await broadcast_status(status_data)
-        state.last_sent_status = status_data
+    # Detect transitions and handle side-effects (A, C)
+    from app.services.alerts import fire as alert_fire
+    for ip, new_info in status_data.items():
+        old_info = state.last_sent_status.get(ip)
+        if old_info and new_info["status"] != old_info["status"]:
+            event = "camera_offline" if new_info["status"] == "offline" else "camera_online"
+            log_event(
+                "CAMERA_STATUS_CHANGE",
+                f"{ip} {old_info['status']} → {new_info['status']}",
+            )
+            # C: persist event
+            latency = new_info.get("latency")
+            _write_event(ip, new_info["status"], {"latency": latency})
+            # A: fire webhook
+            asyncio.create_task(
+                alert_fire(event, ip, new_info, latency)
+            )
+        elif not old_info:
+            # First poll result — write initial state
+            _write_event(ip, new_info["status"], {"latency": new_info.get("latency")})
+
+    # D: broadcast only changed entries to existing connections
+    await broadcast_status(status_data, delta_only=True)
+    state.last_sent_status = status_data
 
     return status_data
 
 
+# ── Background loops ──────────────────────────────────────────────────────────
+
 async def periodic_status_update() -> None:
+    """Normal 10s polling loop for all cameras."""
     while True:
         await async_camera_status()
         await asyncio.sleep(CAMERA_POLL_INTERVAL)
+
+
+async def fast_recovery_poll() -> None:
+    """
+    B — Adaptive polling: check offline cameras every 2s.
+    Skips the TTL so recovery is detected in <2s instead of up to 10s.
+    """
+    while True:
+        await asyncio.sleep(2)
+
+        targets = [
+            (cam["url"], cam.get("camera_type", "panasonic"))
+            for cams in state.location_map.values()
+            for cam in cams
+            if state.failure_counts.get(cam["url"], 0) > 0
+        ]
+        if not targets:
+            continue
+
+        tasks = [_poll_camera(ip, ct, bypass_cache=True) for ip, ct in targets]
+        results = await asyncio.gather(*tasks)
+
+        for ip, status, latency in results:
+            state.camera_status_cache[ip] = {"status": status, "latency": latency}
+
+        # Detect recoveries and update broadcast
+        changed: dict = {}
+        from app.services.alerts import fire as alert_fire
+        for ip, status, latency in results:
+            old = state.last_sent_status.get(ip, {})
+            if old.get("status") != status:
+                cam_data = next(
+                    (cam for cams in state.location_map.values() for cam in cams if cam["url"] == ip),
+                    {},
+                )
+                entry = {
+                    "ip": ip,
+                    "number": cam_data.get("number", ""),
+                    "location": cam_data.get("location", ""),
+                    "status": status,
+                    "latency": latency,
+                    "format": cam_data.get("format", ""),
+                    "model": cam_data.get("model", ""),
+                }
+                changed[ip] = entry
+                state.last_sent_status[ip] = entry
+                log_event("CAMERA_RECOVERY", f"{ip} → {status}")
+                _write_event(ip, status, {"latency": latency})
+                asyncio.create_task(
+                    alert_fire(
+                        "camera_online" if status == "online" else "camera_offline",
+                        ip, entry, latency,
+                    )
+                )
+
+        if changed:
+            await broadcast_status(changed, delta_only=False)
