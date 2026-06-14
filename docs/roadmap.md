@@ -284,3 +284,164 @@ No way to automate daily "home all cameras" at end of show or "sync time" at sta
 | 10 | Prometheus metrics | 1 h | Infra integration |
 | 14 | RawPanel server | 2 h | Hardware panel support |
 | 15 | Scheduled actions | 1 h | Show automation |
+
+> **Status:** All 15 items implemented in v1.2.0. GitHub issues #9–#22 closed.
+
+---
+
+## v1.3.0 — Performance, Security Hardening & Observability
+
+These items address the remaining bottlenecks identified in the post-v1.2.0 deep-dive analysis. Items 1–3 eliminate the last async gaps; items 4–6 harden security before any wider network exposure; item 7 makes polling smoother at scale.
+
+---
+
+### 1 — Async SQLAlchemy (aiosqlite)
+
+**Problem:** All SQLite access goes through the synchronous `sqlalchemy` engine (`Session(engine)`). During CSV bulk-writes (150 cameras) or frequent event inserts from the monitoring service, this blocks the event loop. Doesn't cause minute-long hangs like the v1.2.0 issues, but does add measurable latency during writes and prevents concurrent reads.
+
+**Files:** [app/db.py](../app/db.py), all route files that import `get_session`
+
+**Implementation:**
+- Add `aiosqlite` to `requirements.txt`
+- Replace `create_engine("sqlite:///ccd.db")` with `create_async_engine("sqlite+aiosqlite:///ccd.db")`
+- Replace `Session` / `get_session()` with `AsyncSession` / `async_session_maker`
+- Update all route functions to `async with async_session_maker() as session:` + `await session.execute(...)`
+- Keep WAL mode pragma hook — works the same with async engine
+
+**Effort:** ~4 hours  
+**Impact:** Event loop never blocked by DB I/O; concurrent requests can run DB queries in parallel.
+
+---
+
+### 2 — aiohttp connection pooling for status polling
+
+**Problem:** `app/services/status.py` creates a new HTTP connection for every camera ping (once every 10 seconds × 150 cameras = 1,500 new connections per poll cycle). A shared `aiohttp.TCPConnector` would reuse connections, cutting handshake overhead and reducing load on camera network switches.
+
+**Files:** [app/services/status.py](../app/services/status.py)
+
+**Implementation:**
+- Create a module-level `_connector = aiohttp.TCPConnector(limit=100, limit_per_host=2)` initialised once in the lifespan
+- Pass it into a persistent `aiohttp.ClientSession` reused across all polling cycles
+- Add `connector.close()` in the shutdown lifespan block
+- Stagger polls in batches of 15 cameras with 0.5 s between batches to avoid a 150-camera thundering herd hitting switches simultaneously
+
+**Effort:** ~1 hour  
+**Impact:** Fewer TCP handshakes, smoother switch load, slightly faster poll cycles.
+
+---
+
+### 3 — WebSocket parallel broadcasting
+
+**Problem:** `broadcast_log()` in `app/log.py` and `broadcast_status()` in `app/services/status.py` send to clients sequentially. With 50 concurrent dashboards each send awaits the previous. Low severity now; noticeable at 100+ dashboards.
+
+**Files:** [app/log.py](../app/log.py), [app/services/status.py](../app/services/status.py)
+
+**Implementation:**
+- Replace `for ws in clients: await ws.send_json(...)` with `await asyncio.gather(*[ws.send_json(payload) for ws in clients.copy()], return_exceptions=True)`
+- Collect failed sends from results and discard those clients
+
+**Effort:** ~15 minutes  
+**Impact:** Broadcast latency drops from O(clients) to O(1) regardless of connected dashboards.
+
+---
+
+### 4 — CORS restriction
+
+**Problem:** `main.py` registers `CORSMiddleware` with `allow_origins=["*"]`. This allows any website to make authenticated requests to the CCD API from a visitor's browser if they happen to be on the same network. Low risk for an internal tool, but trivial to fix.
+
+**Files:** [main.py](../main.py)
+
+**Implementation:**
+- Replace `allow_origins=["*"]` with `allow_origins=settings.allowed_origins` where `ALLOWED_ORIGINS` is a comma-separated env var (default: `http://localhost:5000`)
+- Document in `.env.example`
+
+**Effort:** ~15 minutes  
+**Impact:** Eliminates cross-origin request risk for browser-based attacks.
+
+---
+
+### 5 — Route authentication
+
+**Problem:** All API endpoints (camera control, inventory edits, BMD record toggle, DB backup) are currently unauthenticated. The login page sets a session cookie but nothing enforces it on the routes. An operator on the same LAN can control any camera or download the DB without logging in.
+
+**Files:** [app/routes/auth.py](../app/routes/auth.py), all route files
+
+**Implementation:**
+- Add a `require_auth` dependency in `app/routes/auth.py` that checks the session cookie and raises `HTTP 401` if missing or invalid
+- Apply as `Depends(require_auth)` to all sensitive routers: cameras, system, inventory, bmd, routing, monitoring, discovery, health (backup)
+- Leave `/health` (liveness), `/metrics` (Prometheus scrape), `/login`, `/logout`, `/ws/status`, `/ws/logs` unauthenticated
+- Add a note in `.env.example` that the app should not be exposed to the internet without a reverse proxy or VPN
+
+**Effort:** ~2 hours  
+**Impact:** Closes the most significant security gap — unauthenticated API access on a LAN.
+
+---
+
+### 6 — Unified camera state dataclass
+
+**Problem:** Camera runtime state is spread across four independent dicts in `app/state.py`:
+- `camera_status_cache` — last ping result and latency
+- `camera_info_cache` — model, version, format (refreshed hourly)
+- `failure_counts` — consecutive offline pings
+- `last_sent_status` — last WS broadcast snapshot for delta detection
+
+These can drift out of sync (e.g. info cache refreshes during a status write). There is no TTL enforcement — stale entries persist indefinitely for cameras removed from inventory.
+
+**Files:** [app/state.py](../app/state.py), [app/services/status.py](../app/services/status.py)
+
+**Implementation:**
+```python
+@dataclass
+class CameraState:
+    ip: str
+    status: str = "offline"
+    latency_ms: int | None = None
+    model: str = ""
+    version: str = ""
+    format_: str = ""
+    consecutive_failures: int = 0
+    status_ts: float = 0.0   # epoch seconds of last ping
+    info_ts: float = 0.0     # epoch seconds of last model fetch
+
+    @property
+    def info_stale(self) -> bool:
+        return time.time() - self.info_ts > 3600
+
+camera_states: dict[str, CameraState] = {}
+```
+- Migrate all four dicts to `camera_states[ip]`; remove the old dicts
+- Add a cleanup pass after `load_from_db()` to remove entries for IPs no longer in inventory
+
+**Effort:** ~2.5 hours  
+**Impact:** Single source of truth, automatic TTL, no stale entries from removed cameras.
+
+---
+
+### 7 — Staggered polling to avoid thundering herd
+
+**Problem:** `periodic_status_update()` fires all 150 camera pings simultaneously. On a managed switch, 150 ARP/ICMP bursts at once can cause queue spikes and brief packet loss, potentially causing false offline readings.
+
+**Files:** [app/services/status.py](../app/services/status.py)
+
+**Implementation:**
+- Split cameras into batches of 15
+- Insert `await asyncio.sleep(0.5)` between batches inside the poll loop
+- Full cycle still completes in ~5 seconds (15 batches × 0.5 s + ping time), well within the 10 s interval
+- Only applies to the main poll; `fast_recovery_poll` keeps its current 2 s cadence (only polls known-offline cameras, already a small set)
+
+**Effort:** ~30 minutes  
+**Impact:** Eliminates switch queue spikes; reduces false-positive offline readings.
+
+---
+
+## v1.3.0 Priority table
+
+| # | Item | Effort | Why now |
+|---|------|--------|---------|
+| 5 | Route authentication | 2 h | Closes biggest security gap |
+| 4 | CORS restriction | 15 min | Security, nearly free |
+| 3 | WebSocket parallel broadcast | 15 min | Free win, tiny change |
+| 7 | Staggered polling | 30 min | Prevents false offline at scale |
+| 2 | aiohttp connection pooling | 1 h | Reduces network overhead |
+| 6 | Unified camera state dataclass | 2.5 h | Eliminates cache drift bugs |
+| 1 | Async SQLAlchemy | 4 h | Last event-loop blocker; safe to defer |

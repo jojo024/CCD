@@ -18,6 +18,16 @@ Updated as issues are discovered or resolved. Bugs fixed in the June 2026 rework
 
 ---
 
+## Resolved Active Issues (v1.3.0)
+
+| Date | Issue | Fix |
+|---|---|---|
+| 2026-06-14 | All API endpoints accessible without login — no session enforcement on routes | `require_auth` FastAPI dependency applied at router level in `main.py`; browsers redirect to `/login`, API callers get 401 JSON |
+| 2026-06-14 | CORS `allow_origins=["*"]` allowed any origin to make credentialed requests | Replaced with `ALLOWED_ORIGINS` env var (default: `http://localhost:5000`); documented in `.env.example` |
+| 2026-06-14 | WebSocket broadcast serialised clients — 50 dashboards waited sequentially | Replaced `for ws in clients` loop with `asyncio.gather()` in `broadcast_log()` and `broadcast_status()` |
+
+---
+
 ## Resolved Active Issues (v1.2.0)
 
 | Date | Issue | Fix |

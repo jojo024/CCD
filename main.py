@@ -3,8 +3,9 @@ import os
 from contextlib import asynccontextmanager
 
 import uvicorn
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.websockets import WebSocketDisconnect
@@ -23,6 +24,7 @@ from app.services import rawpanel as rawpanel_svc
 from app.services.maintenance import nightly_event_prune, run_scheduler
 from app.routes import auth, cameras, inventory, scenes, system, discovery, bmd, routing, monitoring
 from app.routes import health as health_router
+from app.routes.auth import require_auth
 
 
 @asynccontextmanager
@@ -100,9 +102,18 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Camera Control Dashboard", version="1.0", lifespan=lifespan)
 
 app.add_middleware(SessionMiddleware, secret_key=os.getenv("SECRET_KEY", "super_secret_key"))
+
+# Item 4 (v1.3.0): Restrict CORS to known origins instead of wildcard.
+# Set ALLOWED_ORIGINS in .env as a comma-separated list, e.g.:
+#   ALLOWED_ORIGINS=http://localhost:5000,http://ccd.local:5000
+_allowed_origins = [
+    o.strip()
+    for o in os.getenv("ALLOWED_ORIGINS", "http://localhost:5000").split(",")
+    if o.strip()
+]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_allowed_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -110,16 +121,34 @@ app.add_middleware(
 
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
-app.include_router(auth.router)
-app.include_router(cameras.router)
-app.include_router(inventory.router)
-app.include_router(scenes.router)
-app.include_router(system.router)
-app.include_router(discovery.router)
-app.include_router(bmd.router)
-app.include_router(routing.router)
-app.include_router(monitoring.router)
+# ── Auth: public routes (no require_auth) ────────────────────────────────────
+app.include_router(auth.router)          # /login, /logout — must stay public
+
+# ── Auth: protected API routers ───────────────────────────────────────────────
+_auth = [Depends(require_auth)]
+
+app.include_router(cameras.router,    dependencies=_auth)
+app.include_router(inventory.router,  dependencies=_auth)
+app.include_router(scenes.router,     dependencies=_auth)
+app.include_router(system.router,     dependencies=_auth)
+app.include_router(discovery.router,  dependencies=_auth)
+app.include_router(bmd.router,        dependencies=_auth)
+app.include_router(routing.router,    dependencies=_auth)
+app.include_router(monitoring.router, dependencies=_auth)
+# /health and /metrics must stay public (Docker healthcheck + Prometheus scraper).
+# auth on /api/system/backup is applied directly in health.py.
 app.include_router(health_router.router)
+
+
+# ── 401 handler: redirect browsers to /login, return JSON for API clients ────
+
+@app.exception_handler(401)
+async def _auth_redirect(request: Request, exc):
+    accept = request.headers.get("accept", "")
+    if "text/html" in accept:
+        next_url = request.url.path
+        return RedirectResponse(f"/login?next={next_url}", status_code=302)
+    return JSONResponse({"detail": getattr(exc, "detail", "Not authenticated")}, status_code=401)
 
 
 @app.exception_handler(WebSocketDisconnect)

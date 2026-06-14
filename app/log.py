@@ -22,10 +22,15 @@ logger.addHandler(_console_handler)
 
 
 async def broadcast_log(message: str) -> None:
-    for ws in state.log_clients.copy():
-        try:
-            await ws.send_text(message)
-        except Exception:
+    clients = state.log_clients.copy()
+    if not clients:
+        return
+    results = await asyncio.gather(
+        *[ws.send_text(message) for ws in clients],
+        return_exceptions=True,
+    )
+    for ws, result in zip(clients, results):
+        if isinstance(result, Exception):
             state.log_clients.discard(ws)
 
 

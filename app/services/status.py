@@ -101,11 +101,17 @@ async def broadcast_status(status_data: dict, delta_only: bool = False) -> None:
         payload_data = status_data
 
     msg = {"type": "status", "data": payload_data}
-    for ws in state.status_clients.copy():
-        try:
-            await ws.send_json({"type": "ping"})
-            await ws.send_json(msg)
-        except Exception:
+    clients = state.status_clients.copy()
+    if not clients:
+        return
+
+    async def _send(ws):
+        await ws.send_json({"type": "ping"})
+        await ws.send_json(msg)
+
+    results = await asyncio.gather(*[_send(ws) for ws in clients], return_exceptions=True)
+    for ws, result in zip(clients, results):
+        if isinstance(result, Exception):
             state.status_clients.discard(ws)
 
 

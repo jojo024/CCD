@@ -117,3 +117,49 @@ git tag v1.x.x
 git push origin v1.x.x
 ```
 GitHub Actions will automatically create a Release with generated notes.
+
+---
+
+## Workflow
+
+### How we plan versions
+
+1. **Identify items** — Problems, improvements, and new features go into `docs/roadmap.md` under a versioned section (e.g. `## v1.3.0 — ...`). Each item gets: a short title, the affected files, the problem description, and the proposed fix.
+
+2. **Prioritize** — Each version section ends with a priority table: `# | Item | Effort | Why now`. Items are ordered by urgency × value. Security and event-loop-safety issues always top the list.
+
+3. **Create GitHub issues** — One issue per item, labelled `enhancement` (or `bug` for fixes). The issue body can reference the roadmap item. Issue numbers go in the CHANGELOG entry when resolved.
+
+4. **Implement** — Group items into a single commit or small set of commits. The commit message follows `feat: description (items X–Y)` or `fix: description`. No half-done items — each roadmap entry is either fully implemented or not started.
+
+5. **Document as you go** — Resolved items move from "Active Issues" to the dated resolved table in `docs/known-issues.md`. The roadmap section gets a `> **Status:** All items implemented in vX.Y.Z. GitHub issues #N–#M closed.` footer.
+
+### How we release
+
+1. **Update CHANGELOG.md** — Add a `## [vX.Y.Z] — YYYY-MM-DD` section. Group changes under `### Added`, `### Changed`, `### Fixed`, `### Documentation`.
+
+2. **Update docs** — Ensure `docs/roadmap.md` and `docs/known-issues.md` reflect the release state.
+
+3. **Commit** — `git commit -m "chore: bump CHANGELOG for vX.Y.Z"`
+
+4. **Tag and push** — `git tag vX.Y.Z && git push origin vX.Y.Z`. GitHub Actions auto-creates the Release with generated notes.
+
+### Versioning scheme
+
+`vMAJOR.MINOR.PATCH`
+
+- **MAJOR** — breaking changes to DB schema, API, or Docker setup requiring manual migration steps.
+- **MINOR** — new capabilities, new pages, new protocol support, or significant reliability improvements. Backwards-compatible.
+- **PATCH** — bug fixes and minor tweaks with no new features.
+
+Current history: `v1.0.0` (initial stable) → `v1.1.0` (monitoring A–H) → `v1.2.0` (reliability, security, protocols items 1–15).
+
+### Where things live
+
+| What | Where |
+|------|-------|
+| Future improvements | `docs/roadmap.md` (versioned sections) |
+| Known bugs / debt | `docs/known-issues.md` |
+| Release notes | `CHANGELOG.md` |
+| Architecture decisions | `docs/architecture.md` + known-issues.md Design Decisions section |
+| Per-brand camera protocol notes | `docs/adding-camera-types.md` |

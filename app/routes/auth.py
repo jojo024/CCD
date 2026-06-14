@@ -1,10 +1,24 @@
 import os
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import FileResponse
+
+from app.config import STATIC_DIR
 
 router = APIRouter()
 
 _ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "admin")
 _ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "12345")
+
+
+def require_auth(request: Request) -> None:
+    """FastAPI dependency — raises 401 if session cookie is missing or invalid."""
+    if not request.session.get("user"):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+
+
+@router.get("/login")
+async def serve_login():
+    return FileResponse(os.path.join(STATIC_DIR, "login.html"))
 
 
 @router.post("/login")
@@ -14,7 +28,7 @@ async def login(data: dict, request: Request):
     if username == _ADMIN_USERNAME and password == _ADMIN_PASSWORD:
         request.session["user"] = username
         return {"status": "logged in"}
-    return {"error": "Invalid credentials"}, 401
+    raise HTTPException(status_code=401, detail="Invalid credentials")
 
 
 @router.get("/logout")

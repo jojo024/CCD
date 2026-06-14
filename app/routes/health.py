@@ -9,10 +9,11 @@ GET /api/system/backup — SQLite DB download (Item 13)
 import os
 import time
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from fastapi.responses import FileResponse, PlainTextResponse, Response
 
 from app.config import BASE_DIR
+from app.routes.auth import require_auth
 import app.state as state
 
 router = APIRouter()
@@ -85,7 +86,7 @@ def prometheus_metrics():
 
 # ── Item 13: Database backup ──────────────────────────────────────────────────
 
-@router.get("/api/system/backup")
+@router.get("/api/system/backup", dependencies=[Depends(require_auth)])
 def backup_db():
     """Stream ccd.db as a file download."""
     if not os.path.exists(_DB_PATH):
