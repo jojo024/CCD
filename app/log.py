@@ -1,5 +1,7 @@
 import asyncio
+import io
 import logging
+import sys
 from datetime import datetime
 from logging.handlers import RotatingFileHandler
 
@@ -8,10 +10,17 @@ import app.state as state
 
 _formatter = logging.Formatter("[%(asctime)s] [%(levelname)s] %(message)s")
 
-_file_handler = RotatingFileHandler(LOG_FILE, maxBytes=1_000_000, backupCount=3)
+_file_handler = RotatingFileHandler(LOG_FILE, maxBytes=1_000_000, backupCount=3, encoding="utf-8")
 _file_handler.setFormatter(_formatter)
 
-_console_handler = logging.StreamHandler()
+# Wrap stderr in a UTF-8 TextIOWrapper so box-drawing characters and other
+# non-ASCII output render correctly on Windows cp1252 consoles.
+_stderr_utf8 = (
+    io.TextIOWrapper(sys.stderr.buffer, encoding="utf-8", errors="replace", line_buffering=True)
+    if hasattr(sys.stderr, "buffer")
+    else sys.stderr
+)
+_console_handler = logging.StreamHandler(_stderr_utf8)
 _console_handler.setFormatter(_formatter)
 
 logger = logging.getLogger("uvicorn")
