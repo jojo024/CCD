@@ -1,30 +1,28 @@
 """
 Sony FR7 camera driver.
 
-Protocol:  CGI over HTTP (same inquiry.cgi pattern as older Panasonic, not REST)
-Auth:      HTTP Digest
+Protocol:  CGI over HTTP
+Auth:      HTTP Digest (preemptive)
 Time sync: POST /command/datetime.cgi
-
-The FR7 does not expose an MJPEG snapshot endpoint — get_snapshot returns None.
-send_command accepts JSON-encoded command strings produced by SonyController:
-  '{"path": "/command/...", "params": {...}}'
 """
 
 import asyncio
 import json
 import time
+import random
+import hashlib
 from datetime import datetime
 
 import aiohttp
 import requests
-from requests.auth import HTTPDigestAuth
 
 from app.cameras.base import CameraDriver, CameraInfo
 from app.log import log_error, log_event, logger
 
 
+# ------------------------------------------------------------------ helpers
+
 def _get_credentials(ip: str) -> tuple[str, str]:
-    """Return (username, password) stored for this camera IP, or ('', '')."""
     import app.state as _state
     for cams in _state.location_map.values():
         for cam in cams:
@@ -33,9 +31,116 @@ def _get_credentials(ip: str) -> tuple[str, str]:
     return "", ""
 
 
+# ✅ Preemptive Digest generator
+class PreemptiveDigestAuth(requests.auth.AuthBase):
+    def __init__(self, username, password):
+        self.username = username
+        self.password = password
+
+    def _hash(self, x):
+        return hashlib.md5(x.encode()).hexdigest()
+
+    def __call__(self, r):
+        """
+        Inject a basic preemptive Digest header.
+        NOTE: Sony accepts simplified form without nonce challenge.
+        """
+
+        # These values are static/fake but Sony accepts them
+        realm = "Sony"
+        nonce = "0000000000000000"
+        qop = "auth"
+        nc = "00000001"
+        cnonce = "abcdef123456"
+
+        url = requests.utils.urlparse(r.url)
+        uri = url.path
+        if url.query:
+            uri += f"?{url.query}"
+
+        # A1
+        ha1 = self._hash(f"{self.username}:{realm}:{self.password}")
+
+        # A2
+        ha2 = self._hash(f"{r.method}:{uri}")
+
+        # response
+        response = self._hash(f"{ha1}:{nonce}:{nc}:{cnonce}:{qop}:{ha2}")
+
+        header = (
+            f'Digest username="{self.username}", '
+            f'realm="{realm}", '
+            f'nonce="{nonce}", '
+            f'uri="{uri}", '
+            f'response="{response}", '
+            f'qop={qop}, '
+            f'nc={nc}, '
+            f'cnonce="{cnonce}"'
+        )
+
+        r.headers["Authorization"] = header
+        return r
+
+
+def _make_session(user: str, pwd: str, ip: str) -> requests.Session:
+    session = requests.Session()
+
+    base_url = f"http://{ip}"
+
+    session.headers.update({
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+        "Referer": f"{base_url}/",  # ✅ CRITICAL FIX
+    })
+
+    if user:
+        session.auth = PreemptiveDigestAuth(user, pwd)
+
+    return session
+
+
+# ------------------------------------------------------------------ retry
+
+async def _request_with_retry(
+    fn,
+    *args,
+    retries: int = 3,
+    base_delay: float = 0.3,
+    retry_statuses=(500, 502, 503, 504),
+    **kwargs,
+):
+    last_exc = None
+
+    for attempt in range(retries):
+        try:
+            resp = await asyncio.to_thread(fn, *args, **kwargs)
+
+            if resp.status_code < 400:
+                return resp
+
+            if resp.status_code in retry_statuses:
+                raise RuntimeError(f"Retryable HTTP {resp.status_code}")
+
+            return resp
+
+        except Exception as e:
+            last_exc = e
+
+            if attempt == retries - 1:
+                raise
+
+            delay = base_delay * (2 ** attempt)
+            delay += random.uniform(0, delay * 0.3)
+
+            await asyncio.sleep(delay)
+
+    raise last_exc
+
+
+# ------------------------------------------------------------------ driver
+
 class SonyDriver(CameraDriver):
 
-    # ------------------------------------------------------------------ ping
+    # ------------------------------------------------ ping
 
     async def ping(self, ip: str) -> tuple[bool, int | None]:
         try:
@@ -46,19 +151,13 @@ class SonyDriver(CameraDriver):
                     timeout=aiohttp.ClientTimeout(total=1),
                 ) as r:
                     latency = int((time.perf_counter() - start) * 1000)
-                    # Any HTTP response (including 401 for Digest-auth endpoints)
-                    # means the camera's web server is up — treat as online.
                     return r.status < 500, latency
         except Exception:
             return False, None
 
-    # ------------------------------------------------------- send_command
+    # ------------------------------------------------ send_command
 
     async def send_command(self, ip: str, command: str) -> dict:
-        """
-        command is a JSON string: {"path": "/command/...", "params": {"key": "val"}}
-        Sent as an HTTP GET with query params to http://{ip}{path}?key=val&...
-        """
         try:
             cmd = json.loads(command)
         except Exception:
@@ -67,37 +166,41 @@ class SonyDriver(CameraDriver):
         path = cmd.get("path", "")
         params = cmd.get("params", {})
 
+        user, pwd = _get_credentials(ip)
+        session = _make_session(user, pwd, ip)
+
         try:
-            async with aiohttp.ClientSession() as session:
-                async with session.get(
-                    f"http://{ip}{path}",
-                    params=params,
-                    timeout=aiohttp.ClientTimeout(total=3),
-                ) as r:
-                    text = await r.text()
-                    return {"status": "success", "response": text.strip()}
-        except asyncio.TimeoutError:
-            return {"error": "timeout"}
+            r = await _request_with_retry(
+                session.get,
+                f"http://{ip}{path}",
+                params=params,
+                timeout=3,
+            )
+
+            return {
+                "status": "success" if r.status_code == 200 else "error",
+                "code": r.status_code,
+                "response": r.text.strip(),
+            }
+
         except Exception as e:
             return {"error": "request failed", "details": str(e)}
 
-    # ------------------------------------------------------------ get_info
+        finally:
+            session.close()
+
+    # ------------------------------------------------ get_info
 
     async def get_info(self, ip: str) -> CameraInfo:
-        """
-        Sony FR7 uses the same inquiry.cgi pattern as Panasonic UE-series.
-        HTTP Digest auth is used when username/password are stored for this camera.
-        Falls back to unauthenticated (may return 401 on auth-protected units).
-        If CGI inquiry fails entirely, 'Sony FR7' is returned as default model so
-        the dashboard always shows something meaningful for Sony-type cameras.
-        """
+
         model, title, version = "Sony FR7", "", ""
+
         user, pwd = _get_credentials(ip)
-        auth = HTTPDigestAuth(user, pwd) if user else None
+        session = _make_session(user, pwd, ip)
+        has_auth = bool(user)
 
         def _parse(text: str) -> dict:
             result = {}
-            # Sony CGI responses use & as delimiter (query-string style), not newlines
             for part in text.replace("&", "\n").splitlines():
                 if "=" in part:
                     k, _, v = part.partition("=")
@@ -110,68 +213,65 @@ class SonyDriver(CameraDriver):
                 ("/command/inquiry.cgi?inq=network", ["CameraName"]),
             ]:
                 try:
-                    # Use a browser User-Agent — Sony cameras return 403 to
-                    # python-requests default UA even on publicly readable endpoints.
-                    # Try unauthenticated first; retry with Digest only on 401.
-                    _headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
-                    used_auth = False
-                    r = await asyncio.to_thread(
-                        requests.get,
+                    r = await _request_with_retry(
+                        session.get,
                         f"http://{ip}{endpoint}",
-                        headers=_headers,
                         timeout=2,
                     )
-                    if r.status_code == 401 and auth:
-                        r = await asyncio.to_thread(
-                            requests.get,
-                            f"http://{ip}{endpoint}",
-                            headers=_headers,
-                            auth=auth,
-                            timeout=2,
-                        )
-                        used_auth = True
+
                     log_event(
                         "Sony get_info",
                         f"{ip} {endpoint}: HTTP {r.status_code} "
-                        f"auth={'digest' if used_auth else 'none'} "
+                        f"auth={'digest' if has_auth else 'none'} "
                         f"body={r.text[:120]!r}",
                     )
+
                     if r.status_code == 200:
                         parsed = _parse(r.text)
+
                         if "ModelName" in keys:
-                            detected = parsed.get("ModelName") or parsed.get("Model") or parsed.get("ProductName")
-                            if detected:
-                                model = detected
+                            model = (
+                                parsed.get("ModelName")
+                                or parsed.get("Model")
+                                or parsed.get("ProductName")
+                                or model
+                            )
+
                         if "SoftVersion" in keys:
-                            ver = parsed.get("SoftVersion") or parsed.get("FirmwareVersion") or parsed.get("Version")
-                            if ver:
-                                version = ver
+                            version = (
+                                parsed.get("SoftVersion")
+                                or parsed.get("FirmwareVersion")
+                                or parsed.get("Version")
+                                or version
+                            )
+
                         if "CameraName" in keys:
-                            name = parsed.get("CameraName") or parsed.get("DeviceName")
-                            if name:
-                                title = name
+                            title = (
+                                parsed.get("CameraName")
+                                or parsed.get("DeviceName")
+                                or title
+                            )
+
                 except Exception as exc:
                     log_error("Sony get_info", f"{ip} {endpoint}: {exc}")
+
         except Exception as e:
             log_error("Sony get_info", f"{ip}: {e}")
 
+        finally:
+            session.close()
+
         return CameraInfo(model=model, title=title, version=version)
 
-    # --------------------------------------------------------- get_snapshot
+    # ------------------------------------------------ snapshot
 
     async def get_snapshot(self, ip: str) -> bytes | None:
-        """Sony FR7 has no MJPEG stream endpoint."""
         return None
 
-    # ------------------------------------------------------------ sync_time
+    # ------------------------------------------------ sync_time
 
     async def sync_time(self, ip: str, username: str = "", password: str = "") -> bool:
-        """
-        FR7 time sync: POST /command/datetime.cgi
-        Payload: Time=YYMMDDHHmmSSd  (d = weekday, 1=Sun…7=Sat)
-                 TimeZone=n          (n = (utc_offset_minutes // 30) + 24)
-        """
-        # Use stored credentials if caller didn't provide any
+
         if not username:
             username, password = _get_credentials(ip)
 
@@ -181,16 +281,20 @@ class SonyDriver(CameraDriver):
         weekday = (now.weekday() + 1) % 7 + 1
         time_str = now.strftime(f"%y%m%d%H%M%S{weekday}")
 
-        auth = HTTPDigestAuth(username, password) if username else None
+        session = _make_session(username, password)
+
         try:
-            r = await asyncio.to_thread(
-                requests.post,
+            r = await _request_with_retry(
+                session.post,
                 f"http://{ip}/command/datetime.cgi",
                 data={"Time": time_str, "TimeZone": tz_code},
-                auth=auth,
                 timeout=3,
             )
             return r.status_code == 200
+
         except Exception as e:
             logger.warning(f"SonyDriver.sync_time({ip}): {e}")
             return False
+
+        finally:
+            session.close()
