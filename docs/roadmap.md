@@ -436,12 +436,12 @@ camera_states: dict[str, CameraState] = {}
 
 ## v1.3.0 Priority table
 
-| # | Item | Effort | Why now |
-|---|------|--------|---------|
-| 5 | Route authentication | 2 h | Closes biggest security gap |
-| 4 | CORS restriction | 15 min | Security, nearly free |
-| 3 | WebSocket parallel broadcast | 15 min | Free win, tiny change |
-| 7 | Staggered polling | 30 min | Prevents false offline at scale |
-| 2 | aiohttp connection pooling | 1 h | Reduces network overhead |
-| 6 | Unified camera state dataclass | 2.5 h | Eliminates cache drift bugs |
-| 1 | Async SQLAlchemy | 4 h | Last event-loop blocker; safe to defer |
+| # | Item | Effort | Status |
+|---|------|--------|--------|
+| 5 | Route authentication | 2 h | ✅ Done — commit 9093540 |
+| 4 | CORS restriction | 15 min | ✅ Done — commit 9093540 |
+| 3 | WebSocket parallel broadcast | 15 min | ✅ Done — commit 9093540 |
+| 7 | Staggered polling | 30 min | ⬜ Pending |
+| 2 | aiohttp connection pooling | 1 h | ⬜ Pending |
+| 6 | Unified camera state dataclass | 2.5 h | ⬜ Pending |
+| 1 | Async SQLAlchemy | 4 h | ⬜ Pending |

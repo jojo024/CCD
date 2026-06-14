@@ -2,6 +2,23 @@
 
 ---
 
+## [Unreleased — v1.3.0 in progress]
+
+### Fixed / Security
+- **Item 5** — Route authentication: `require_auth` FastAPI dependency applied at `include_router()` level for all sensitive routers. Unauthenticated browser requests redirect to new `/login` page; API callers receive `401 {"detail":"Not authenticated"}`. New `static/login.html` matches app dark-UI style with `?next=` redirect support.
+- **Item 4** — CORS: replaced `allow_origins=["*"]` with `ALLOWED_ORIGINS` env var (default: `http://localhost:5000`). Documented in `.env.example`.
+
+### Performance
+- **Item 3** — WebSocket parallel broadcast: `broadcast_log()` and `broadcast_status()` now use `asyncio.gather()` — all connected dashboards receive updates simultaneously instead of sequentially.
+
+### Pending for v1.3.0
+- Item 7 — Staggered polling (30 min)
+- Item 2 — aiohttp connection pooling (1 h)
+- Item 6 — Unified `CameraState` dataclass (2.5 h)
+- Item 1 — Async SQLAlchemy / aiosqlite (4 h)
+
+---
+
 ## [v1.2.0] — 2026-06-14
 
 ### Added
