@@ -97,9 +97,10 @@ class SonyDriver(CameraDriver):
 
         def _parse(text: str) -> dict:
             result = {}
-            for line in text.splitlines():
-                if "=" in line:
-                    k, _, v = line.partition("=")
+            # Sony CGI responses use & as delimiter (query-string style), not newlines
+            for part in text.replace("&", "\n").splitlines():
+                if "=" in part:
+                    k, _, v = part.partition("=")
                     result[k.strip()] = v.strip()
             return result
 

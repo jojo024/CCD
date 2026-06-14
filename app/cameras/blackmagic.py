@@ -8,7 +8,8 @@ Auth:      Bearer token (configured on camera web UI, stored per-camera in DB or
 Firmware requirement: 8.6+ for Pocket Cinema; Studio Camera Micro supported from launch firmware.
 
 Key endpoints:
-  GET  /system                       — softwareVersion, productName, deviceName, codecFormat, videoFormat
+  GET  /system                       — codecFormat, videoFormat
+  GET  /system/product               — softwareVersion, productName, deviceName
   GET  /video                        — videoFormat details
   GET  /lens                         — iris, zoom, focus (all at once)
   GET  /lens/iris                    — {normalised, apertureStop}
@@ -134,10 +135,10 @@ class BlackmagicDriver(CameraDriver):
         model, version, fmt = "Blackmagic Studio Camera", "", ""
         try:
             async with aiohttp.ClientSession() as session:
-                # /system returns softwareVersion (actual firmware) + productName/deviceName
+                # /system/product returns softwareVersion, productName, deviceName
                 try:
                     async with session.get(
-                        f"http://{ip}{_BASE}/system",
+                        f"http://{ip}{_BASE}/system/product",
                         headers=self._auth_headers(ip),
                         timeout=aiohttp.ClientTimeout(total=2),
                     ) as r:
