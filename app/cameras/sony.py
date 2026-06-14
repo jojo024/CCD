@@ -116,9 +116,13 @@ class SonyDriver(CameraDriver):
                         auth=auth,
                         timeout=2,
                     )
+                    logger.warning(
+                        f"SonyDriver.get_info({ip}) {endpoint}: "
+                        f"HTTP {r.status_code} auth={'digest' if user else 'none'} "
+                        f"body={r.text[:120]!r}"
+                    )
                     if r.status_code == 200:
                         parsed = _parse(r.text)
-                        # Try multiple common Sony CGI field names for model
                         if "ModelName" in keys:
                             detected = parsed.get("ModelName") or parsed.get("Model") or parsed.get("ProductName")
                             if detected:
@@ -131,8 +135,8 @@ class SonyDriver(CameraDriver):
                             name = parsed.get("CameraName") or parsed.get("DeviceName")
                             if name:
                                 title = name
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.warning(f"SonyDriver.get_info({ip}) {endpoint}: exception {exc}")
         except Exception as e:
             logger.warning(f"SonyDriver.get_info({ip}): {e}")
 

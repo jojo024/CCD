@@ -26,6 +26,10 @@ Updated as issues are discovered or resolved. Bugs fixed in the June 2026 rework
 | 2026-06-14 | Model/version info blank on all pages until dashboard was loaded at least once | `asyncio.create_task(update_models())` added to lifespan after `load_from_db()` — model info fetched at startup |
 | 2026-06-14 | Monitoring "Most used cameras" always empty without TSL tally configured, making page look broken | Replaced with "Current camera status" table using `/locations` + `/camera_status` — always populated by camera polling loop |
 | 2026-06-14 | BMD drive remaining always showed "—" — `get_full_state` and `get_extended_info` looked for `slot.activeDisk.remainingRecordTime.totalSeconds`; BMD REST API v1 exposes `slot.recordingTimeAvailable` (seconds, direct field) | Changed both workingset parsing blocks to `slot.get("recordingTimeAvailable")`; also added `if not slot: continue` guard in `get_extended_info` to match `get_full_state` |
+| 2026-06-14 | BMD firmware version showed codec+framerate string instead of actual version — `get_info()` called `/system/format` | Changed to call `/system/product` which returns `softwareVersion` (e.g. `"9.6.2"`), `productName`, `deviceName`; also corrected doc comment for `/system` endpoint |
+| 2026-06-14 | Sony FR7 model and version always blank despite correct field names — `inquiry.cgi` response is `&`-delimited but parser split on `\n` | Replaced `text.splitlines()` with `text.replace("&", "\n").splitlines()`; added per-request `WARNING` logging (status code + response snippet) to surface auth failures |
+| 2026-06-14 | Secondary pages (Snapshots, Discovery, Monitoring, BMD) body and nav bar permanently invisible when `type="module"` script errored | Replaced JS-gated `body { opacity: 0 } → body.ready { opacity: 1 }` with pure CSS `@keyframes page-fadein`; removed `body.classList.add("ready")` from `theme.js` |
+| 2026-06-14 | Browser tab favicon missing on 9 of 11 pages | Added `<link rel="icon" href="/static/AW-UE70.png">` to all pages except `index.html` and `login.html` which already had it |
 
 ---
 

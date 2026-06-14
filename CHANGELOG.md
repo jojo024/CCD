@@ -12,7 +12,11 @@
 - **BMD control panel auto-select** (`static/bmd.html`): First camera in the sidebar is auto-selected when the page loads. The control panel renders immediately without requiring the user to click a camera. Previously the page showed "Select a camera from the list" indefinitely.
 
 ### Fixed
+- **BMD firmware version** (`app/cameras/blackmagic.py`): `get_info()` now calls `GET /system/product` which returns `{"softwareVersion": "9.6.2", "productName": "Micro Studio Camera 4K G2", "deviceName": "..."}`. Previously called `/system/format` (codec+framerate) and surfaced that as the version string. Dashboard now shows the actual firmware version and correct product name.
+- **Sony FR7 model and version always blank** (`app/cameras/sony.py`): `inquiry.cgi` responses use `&` as delimiter (query-string style — e.g. `LanguageInfo=english&ModelName=ILME-FR7&SoftVersion=4.00&...`). The parser split on newlines, so the entire response was treated as one line and only `LanguageInfo` was parsed; `ModelName` and `SoftVersion` were silently dropped. Fixed by replacing `&` with `\n` before splitting. Added per-line exception logging at `WARNING` level so auth failures and network errors surface in the dashboard log stream.
 - **BMD drive remaining always blank** (`app/cameras/blackmagic.py`): Both `get_full_state()` and `get_extended_info()` looked for `slot.activeDisk.remainingRecordTime.totalSeconds`; BMD REST API v1 exposes `recordingTimeAvailable` as a direct integer field on each workingset slot (seconds available at current format). Changed both parsing blocks to use `slot.get("recordingTimeAvailable")`. Also added `if not slot: continue` guard in `get_extended_info()` to handle null slots consistently with `get_full_state()`.
+- **Secondary pages blank / nav bar invisible** (`static/css/app.css`, `static/theme.js`): `body { opacity: 0 }` required a JS module to call `body.classList.add("ready")` for the page to become visible. If the module script failed for any reason (missing export, network error) the body stayed permanently invisible including the nav bar. Replaced with a pure CSS `@keyframes page-fadein` animation — no JS dependency.
+- **Favicon missing on 9 pages**: Only `index.html` and `login.html` had the browser-tab icon. Added `<link rel="icon" href="/static/AW-UE70.png">` to all remaining HTML pages.
 
 ---
 
