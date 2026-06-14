@@ -25,6 +25,14 @@ Updated as issues are discovered or resolved. Bugs fixed in the June 2026 rework
 | 2026-06-14 | All API endpoints accessible without login — no session enforcement on routes | `require_auth` FastAPI dependency applied at router level in `main.py`; browsers redirect to `/login`, API callers get 401 JSON |
 | 2026-06-14 | CORS `allow_origins=["*"]` allowed any origin to make credentialed requests | Replaced with `ALLOWED_ORIGINS` env var (default: `http://localhost:5000`); documented in `.env.example` |
 | 2026-06-14 | WebSocket broadcast serialised clients — 50 dashboards waited sequentially | Replaced `for ws in clients` loop with `asyncio.gather()` in `broadcast_log()` and `broadcast_status()` |
+| 2026-06-14 | `no such column: camera.maintenance` on databases created before v1.2.0 | `init_db()` now runs `_migrate()`: checks `PRAGMA table_info` and issues `ALTER TABLE ADD COLUMN` for any missing columns; safe to run repeatedly |
+| 2026-06-14 | `TypeError: require_auth() missing 1 required positional argument: 'request'` on WebSocket routes | Changed type hint from `Request` to `HTTPConnection` (Starlette base class shared by `Request` and `WebSocket`) |
+| 2026-06-14 | `.env` file values ignored — `os.getenv()` does not read `.env` without python-dotenv | Added `python-dotenv` to `requirements.txt`; `load_dotenv()` called before lifespan in `main.py` |
+| 2026-06-14 | Status polling fired all 150 cameras simultaneously causing switch queue spikes | Staggered to batches of 15 with 0.5 s between batches in `async_camera_status()` |
+| 2026-06-14 | `update_camera_frequency()` processed cameras sequentially (50 × 5 s = 250 s) | Replaced sequential loop with `asyncio.gather()` — all switches run in parallel (~5 s total) |
+| 2026-06-14 | No logged-in user shown on nav across pages; login used `prompt()` dialogs | Added `GET /api/me`, `static/nav.js`, `static/login.html`; all 9 pages updated; removed `prompt()` flow from `index.html` |
+| 2026-06-14 | Emoji moon/sun icons in theme toggle buttons and scene cards | Replaced with "Light"/"Dark" text labels in `theme.js`; "DAY"/"IR" text in `scene_settings.html` |
+| 2026-06-14 | `ccd.db-shm` and `ccd.db-wal` SQLite WAL sidecar files tracked in git | Added to `.gitignore`; removed from tracking with `git rm --cached` |
 
 ---
 

@@ -490,8 +490,8 @@ Keep `HTTPDigestAuth` and the existing `_get()` helper throughout. Do not switch
 | 5 | Route authentication | 2 h | Done — commit 9093540 |
 | 4 | CORS restriction | 15 min | Done — commit 9093540 |
 | 3 | WebSocket parallel broadcast | 15 min | Done — commit 9093540 |
-| 7 | Staggered polling | 30 min | Pending |
-| 8 | Parallelise update_camera_frequency | 20 min | Pending |
+| 7 | Staggered polling | 30 min | Done — commit 3220ffd |
+| 8 | Parallelise update_camera_frequency | 20 min | Done — commit 3220ffd |
 | 2 | aiohttp connection pooling | 1 h | Pending |
 | 9 | Parallelise apply_camera_format (phased) | 45 min | Pending |
 | 6 | Unified camera state dataclass | 2.5 h | Pending |

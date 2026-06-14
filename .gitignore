@@ -14,6 +14,8 @@ snapshots/
 logs/
 scenefiles/
 ccd.db
+ccd.db-shm
+ccd.db-wal
 
 # Environment & secrets
 .env

@@ -76,15 +76,22 @@ bridge/
   emberplus_bridge.js  Node.js Ember+ client (node-emberplus); JSON IPC with Python
   package.json         node-emberplus ^2.6.0 dependency
 static/
-  discovery.html       discovery config + pending approval UI
-  routing.html         routing protocol config + live crosspoint + tally status
-  monitoring.html      health dashboard: fleet stats, most-used cameras (by PGM tally time), worst uptime, event timeline
+  index.html           main dashboard (filter/search bar, bulk command select, tally overlays)
+  heatmap.html         full-page camera status grid
   snapshots.html       rotating snapshot grid (5 cameras/5s, tally-aware borders, click to expand)
-  index.html           main dashboard (with filter/search bar + bulk command select)
+  monitoring.html      health dashboard: fleet stats, most-used cameras, worst uptime, event timeline
+  routing.html         routing protocol config + live crosspoint + tally status
+  discovery.html       discovery config + pending approval UI
   settings.html        format / time sync / scene settings
   edit.html            in-browser camera inventory editor
-  heatmap.html         full-page camera status grid
   scene_settings.html  scene definition editor
+  login.html           login page (served at GET /login; redirects to ?next= after success)
+  nav.js               shared auth widget — calls /api/me, shows user + Logout on every page
+  theme.js             dark/light mode toggle helpers (import in each page's module script)
+  ws.js                WebSocket helpers (connectStatusWS)
+  dot-utils.js         latency colour tier helpers (5-tier: 20/50/100/200 ms thresholds)
+  css/tokens.css       design tokens (colours, spacing, latency tiers)
+  css/app.css          component styles (nav, cards, tables, buttons, badges)
 ```
 
 ### Real-time Updates
@@ -101,7 +108,7 @@ Three protocols for interfacing with routing matrices and tally systems, all sta
 Configure all three via `PUT /api/routing/settings`. See `/routing` page for live crosspoint and tally status.
 
 ### Known Issues
-See [docs/known-issues.md](docs/known-issues.md). Most critical: several routes still use blocking `requests` calls inside async handlers — wrapping in `asyncio.to_thread()` is tracked there.
+See [docs/known-issues.md](docs/known-issues.md) for the full list. Active issues as of v1.3.0 (in progress): async SQLAlchemy migration pending, aiohttp connection pooling pending, `apply_camera_format` still sequential per-camera. All blocking `requests` calls were fixed in v1.2.0.
 
 ## Camera Protocol (Panasonic)
 

@@ -4,16 +4,32 @@
 
 ## [Unreleased — v1.3.0 in progress]
 
+### Added
+- **Item 8** — `update_camera_frequency()` now fans out all frequency-switch commands in parallel with `asyncio.gather()`. Previously sequential (50 cameras × 5 s = 250 s); now completes in ~5 s regardless of fleet size.
+- **GET /api/me** — public endpoint returning `{"user":"<username>"}` or `{"user":null}`; used by the new shared nav widget to display the logged-in user on every page.
+- **`static/nav.js`** — shared script included on all pages. Calls `/api/me` and renders a username + Logout button when authenticated, or a Login link when not. Replaces the old `prompt()`-based `showLogin()` in `index.html`.
+- **`static/login.html`** — dedicated login page served at `GET /login`; redirects to `?next=` path after successful login.
+- **`python-dotenv`** — added to `requirements.txt`; `load_dotenv()` called at the top of `main.py` so `.env` values (including `DEV_MODE`, `ADMIN_PASSWORD`, `SECRET_KEY`) are loaded before the lifespan credential check runs.
+
 ### Fixed / Security
-- **Item 5** — Route authentication: `require_auth` FastAPI dependency applied at `include_router()` level for all sensitive routers. Unauthenticated browser requests redirect to new `/login` page; API callers receive `401 {"detail":"Not authenticated"}`. New `static/login.html` matches app dark-UI style with `?next=` redirect support.
+- **Item 5** — Route authentication: `require_auth` FastAPI dependency applied at `include_router()` level for all sensitive routers. Unauthenticated browser requests redirect to `/login`, API callers receive `401 {"detail":"Not authenticated"}`.
 - **Item 4** — CORS: replaced `allow_origins=["*"]` with `ALLOWED_ORIGINS` env var (default: `http://localhost:5000`). Documented in `.env.example`.
+- **DB column migration** — `init_db()` now calls `_migrate()` after `create_all`. Checks `PRAGMA table_info` for each new column and issues `ALTER TABLE ADD COLUMN` only when missing. Fixes `no such column: camera.maintenance` on databases created before v1.2.0.
+- **WebSocket auth TypeError** — `require_auth` now accepts `HTTPConnection` (Starlette base class for both `Request` and `WebSocket`) instead of `Request`. Fixes `TypeError: require_auth() missing 1 required positional argument` on WebSocket upgrade requests.
 
 ### Performance
-- **Item 3** — WebSocket parallel broadcast: `broadcast_log()` and `broadcast_status()` now use `asyncio.gather()` — all connected dashboards receive updates simultaneously instead of sequentially.
+- **Item 7** — Status polling now runs in staggered batches of 15 cameras with 0.5 s between batches. Eliminates the 150-camera thundering herd that could cause queue spikes on managed switches and false offline readings.
+- **Item 3** — WebSocket parallel broadcast: `broadcast_log()` and `broadcast_status()` use `asyncio.gather()` — all dashboards receive updates simultaneously.
+
+### Frontend
+- All 9 HTML pages updated: `<span id="currentUser">` added to every `nav-actions` block; `nav.js` included at page end.
+- `theme.js`: emoji moon/sun icons replaced with "Light" / "Dark" text labels.
+- `index.html`: removed inline `showLogin()` / `logout()` prompt dialogs; nav widget handles auth display.
+- `scene_settings.html`: sun/moon emoji scene icons replaced with "DAY" / "IR" text labels.
 
 ### Pending for v1.3.0
-- Item 7 — Staggered polling (30 min)
 - Item 2 — aiohttp connection pooling (1 h)
+- Item 9 — Parallelise `apply_camera_format` phased gather (45 min)
 - Item 6 — Unified `CameraState` dataclass (2.5 h)
 - Item 1 — Async SQLAlchemy / aiosqlite (4 h)
 
