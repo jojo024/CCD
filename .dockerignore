@@ -1,10 +1,43 @@
-__pycache__/
+# Development
+.venv/
+venv/
+env/
 *.pyc
 *.pyo
 *.pyd
-.env
-.git/
-.gitignore
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Runtime (already on host machine as volumes)
+ccd.db
+ccd.db-shm
+ccd.db-wal
 logs/
 snapshots/
+scenefiles/
+
+# Git
+.git/
+.gitignore
+.github/
 versions/
+
+# Documentation
+*.md
+docs/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Misc
+.env
+.env.example
+*.log

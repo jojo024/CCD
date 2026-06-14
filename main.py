@@ -160,4 +160,21 @@ async def _ws_disconnect(_request: Request, _exc: WebSocketDisconnect):
 
 
 if __name__ == "__main__":
-    uvicorn.run("main:app", host="127.0.0.1", port=5000, reload=False)
+    import sys
+
+    logger.info("╔════════════════════════════════════════════════════════════╗")
+    logger.info("║  Camera Control Dashboard — Starting                       ║")
+    logger.info("╚════════════════════════════════════════════════════════════╝")
+    logger.info(f"Python {sys.version.split()[0]} | FastAPI running on http://127.0.0.1:5000")
+    logger.info("Press Ctrl+C to stop")
+
+    try:
+        uvicorn.run("main:app", host="127.0.0.1", port=5000, reload=False, log_level="info")
+    except KeyboardInterrupt:
+        logger.info("\n╔════════════════════════════════════════════════════════════╗")
+        logger.info("║  Shutdown initiated                                        ║")
+        logger.info("╚════════════════════════════════════════════════════════════╝")
+        sys.exit(0)
+    except Exception as e:
+        logger.error(f"Fatal error: {e}", exc_info=True)
+        sys.exit(1)
