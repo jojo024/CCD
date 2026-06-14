@@ -88,8 +88,10 @@ class SonyDriver(CameraDriver):
         Sony FR7 uses the same inquiry.cgi pattern as Panasonic UE-series.
         HTTP Digest auth is used when username/password are stored for this camera.
         Falls back to unauthenticated (may return 401 on auth-protected units).
+        If CGI inquiry fails entirely, 'Sony FR7' is returned as default model so
+        the dashboard always shows something meaningful for Sony-type cameras.
         """
-        model, title, version = "", "", ""
+        model, title, version = "Sony FR7", "", ""
         user, pwd = _get_credentials(ip)
         auth = HTTPDigestAuth(user, pwd) if user else None
 
@@ -115,12 +117,19 @@ class SonyDriver(CameraDriver):
                     )
                     if r.status_code == 200:
                         parsed = _parse(r.text)
-                        if "ModelName" in keys and "ModelName" in parsed:
-                            model = parsed["ModelName"]
-                        if "SoftVersion" in keys and "SoftVersion" in parsed:
-                            version = parsed["SoftVersion"]
-                        if "CameraName" in keys and "CameraName" in parsed:
-                            title = parsed["CameraName"]
+                        # Try multiple common Sony CGI field names for model
+                        if "ModelName" in keys:
+                            detected = parsed.get("ModelName") or parsed.get("Model") or parsed.get("ProductName")
+                            if detected:
+                                model = detected
+                        if "SoftVersion" in keys:
+                            ver = parsed.get("SoftVersion") or parsed.get("FirmwareVersion") or parsed.get("Version")
+                            if ver:
+                                version = ver
+                        if "CameraName" in keys:
+                            name = parsed.get("CameraName") or parsed.get("DeviceName")
+                            if name:
+                                title = name
                 except Exception:
                     pass
         except Exception as e:

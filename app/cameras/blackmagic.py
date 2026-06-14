@@ -131,42 +131,27 @@ class BlackmagicDriver(CameraDriver):
     # ------------------------------------------------------------ get_info
 
     async def get_info(self, ip: str) -> CameraInfo:
-        model, fmt = "Blackmagic Studio Camera", ""
+        model, version = "Blackmagic Studio Camera", ""
         try:
             async with aiohttp.ClientSession() as session:
-                try:
-                    async with session.get(
-                        f"http://{ip}{_BASE}/system",
-                        headers=self._auth_headers(ip),
-                        timeout=aiohttp.ClientTimeout(total=1),
-                    ) as r:
-                        if r.status == 200:
-                            data = await r.json()
-                            codec = data.get("codecFormat", {}).get("codec", "")
-                            if codec:
-                                fmt = codec
-                except Exception:
-                    pass
-
-                try:
-                    async with session.get(
-                        f"http://{ip}{_BASE}/video",
-                        headers=self._auth_headers(ip),
-                        timeout=aiohttp.ClientTimeout(total=1),
-                    ) as r:
-                        if r.status == 200:
-                            data = await r.json()
-                            fr = data.get("videoFormat", {}).get("frameRate", "")
-                            if fr:
-                                fmt = f"{fmt} {fr}".strip()
-                except Exception:
-                    pass
+                # /system/format returns {codec, recordResolution, frameRate} flat —
+                # same endpoint used by get_full_state() and confirmed to work.
+                async with session.get(
+                    f"http://{ip}{_BASE}/system/format",
+                    headers=self._auth_headers(ip),
+                    timeout=aiohttp.ClientTimeout(total=2),
+                ) as r:
+                    if r.status == 200:
+                        data = await r.json(content_type=None)
+                        codec = data.get("codec", "")
+                        fr = data.get("frameRate", "")
+                        version = " ".join(p for p in [codec, fr] if p)
         except Exception as e:
             logger.warning(f"BlackmagicDriver.get_info({ip}): {e}")
 
         # BMD REST API v1 does not expose firmware version; surface codec+framerate
         # as the version string so the dashboard has something useful to display.
-        return CameraInfo(model=model, version=fmt, fmt=fmt)
+        return CameraInfo(model=model, version=version, fmt=version)
 
     # --------------------------------------------------------- get_snapshot
 
