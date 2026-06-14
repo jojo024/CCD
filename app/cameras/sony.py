@@ -20,7 +20,7 @@ import requests
 from requests.auth import HTTPDigestAuth
 
 from app.cameras.base import CameraDriver, CameraInfo
-from app.log import logger
+from app.log import log_error, log_event, logger
 
 
 def _get_credentials(ip: str) -> tuple[str, str]:
@@ -116,10 +116,11 @@ class SonyDriver(CameraDriver):
                         auth=auth,
                         timeout=2,
                     )
-                    logger.warning(
-                        f"SonyDriver.get_info({ip}) {endpoint}: "
-                        f"HTTP {r.status_code} auth={'digest' if user else 'none'} "
-                        f"body={r.text[:120]!r}"
+                    log_event(
+                        "Sony get_info",
+                        f"{ip} {endpoint}: HTTP {r.status_code} "
+                        f"auth={'digest' if user else 'none'} "
+                        f"body={r.text[:120]!r}",
                     )
                     if r.status_code == 200:
                         parsed = _parse(r.text)
@@ -136,9 +137,9 @@ class SonyDriver(CameraDriver):
                             if name:
                                 title = name
                 except Exception as exc:
-                    logger.warning(f"SonyDriver.get_info({ip}) {endpoint}: exception {exc}")
+                    log_error("Sony get_info", f"{ip} {endpoint}: {exc}")
         except Exception as e:
-            logger.warning(f"SonyDriver.get_info({ip}): {e}")
+            log_error("Sony get_info", f"{ip}: {e}")
 
         return CameraInfo(model=model, title=title, version=version)
 
