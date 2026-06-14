@@ -239,8 +239,8 @@ class BlackmagicDriver(CameraDriver):
         drive_remaining = None
         ws = state.get("media_workingset") or {}
         for slot in ws.get("workingset", []):
-            active = slot.get("activeDisk", {})
-            secs = active.get("remainingRecordTime", {}).get("totalSeconds")
+            active = (slot or {}).get("activeDisk", {})
+            secs = (active or {}).get("remainingRecordTime", {}).get("totalSeconds")
             if secs is not None:
                 drive_remaining = int(secs)
                 break
