@@ -438,10 +438,10 @@ camera_states: dict[str, CameraState] = {}
 
 | # | Item | Effort | Status |
 |---|------|--------|--------|
-| 5 | Route authentication | 2 h | ✅ Done — commit 9093540 |
-| 4 | CORS restriction | 15 min | ✅ Done — commit 9093540 |
-| 3 | WebSocket parallel broadcast | 15 min | ✅ Done — commit 9093540 |
-| 7 | Staggered polling | 30 min | ⬜ Pending |
-| 2 | aiohttp connection pooling | 1 h | ⬜ Pending |
-| 6 | Unified camera state dataclass | 2.5 h | ⬜ Pending |
-| 1 | Async SQLAlchemy | 4 h | ⬜ Pending |
+| 5 | Route authentication | 2 h | Done — commit 9093540 |
+| 4 | CORS restriction | 15 min | Done — commit 9093540 |
+| 3 | WebSocket parallel broadcast | 15 min | Done — commit 9093540 |
+| 7 | Staggered polling | 30 min | Pending |
+| 2 | aiohttp connection pooling | 1 h | Pending |
+| 6 | Unified camera state dataclass | 2.5 h | Pending |
+| 1 | Async SQLAlchemy | 4 h | Pending |
