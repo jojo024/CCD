@@ -110,16 +110,26 @@ class SonyDriver(CameraDriver):
                 ("/command/inquiry.cgi?inq=network", ["CameraName"]),
             ]:
                 try:
+                    # Try unauthenticated first — Sony FR7 inquiry endpoints are
+                    # typically accessible without credentials. Only send Digest
+                    # auth on 401; sending credentials when not required can cause
+                    # 403 on some firmware versions.
                     r = await asyncio.to_thread(
                         requests.get,
                         f"http://{ip}{endpoint}",
-                        auth=auth,
                         timeout=2,
                     )
+                    if r.status_code == 401 and auth:
+                        r = await asyncio.to_thread(
+                            requests.get,
+                            f"http://{ip}{endpoint}",
+                            auth=auth,
+                            timeout=2,
+                        )
                     log_event(
                         "Sony get_info",
                         f"{ip} {endpoint}: HTTP {r.status_code} "
-                        f"auth={'digest' if user else 'none'} "
+                        f"auth={'digest' if (r.status_code != 401 and auth) else 'none'} "
                         f"body={r.text[:120]!r}",
                     )
                     if r.status_code == 200:
