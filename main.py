@@ -162,6 +162,11 @@ async def _ws_disconnect(_request: Request, _exc: WebSocketDisconnect):
 if __name__ == "__main__":
     import sys
 
+    # Force UTF-8 on Windows consoles so the startup banner renders correctly.
+    for _s in (sys.stdout, sys.stderr):
+        if hasattr(_s, "reconfigure"):
+            _s.reconfigure(encoding="utf-8", errors="replace")
+
     logger.info("╔════════════════════════════════════════════════════════════╗")
     logger.info("║  Camera Control Dashboard — Starting                       ║")
     logger.info("╚════════════════════════════════════════════════════════════╝")
