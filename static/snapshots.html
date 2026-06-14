@@ -98,7 +98,7 @@ function onStatusUpdate(data) {
 }
 
 async function loadCameras() {
-  const r = await fetch('/locations');
+  const r = await authedFetch('/locations');
   const loc = await r.json();
   cameras = [];
   for (const [location, cams] of Object.entries(loc)) {

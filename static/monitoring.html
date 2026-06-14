@@ -111,7 +111,7 @@ function setPeriod(p) {
 
 // ── Fleet stats ────────────────────────────────────────────────────────────────
 async function loadFleet() {
-  const r = await fetch(`/api/monitoring/fleet?period=${currentPeriod}`);
+  const r = await authedFetch(`/api/monitoring/fleet?period=${currentPeriod}`);
   if (!r.ok) return;
   const d = await r.json();
   const el = document.getElementById('fleetStats');
@@ -128,7 +128,7 @@ async function loadFleet() {
 
 // ── Most used ─────────────────────────────────────────────────────────────────
 async function loadMostUsed() {
-  const r = await fetch(`/api/monitoring/most-used?period=${currentPeriod}&limit=15`);
+  const r = await authedFetch(`/api/monitoring/most-used?period=${currentPeriod}&limit=15`);
   if (!r.ok) { document.getElementById('mostUsed').innerHTML = '<div class="empty">Error loading data.</div>'; return; }
   const data = await r.json();
   const el = document.getElementById('mostUsed');
@@ -154,7 +154,7 @@ async function loadMostUsed() {
 
 // ── Worst uptime ──────────────────────────────────────────────────────────────
 async function loadWorst() {
-  const r = await fetch(`/api/monitoring/worst-cameras?period=${currentPeriod}&limit=15`);
+  const r = await authedFetch(`/api/monitoring/worst-cameras?period=${currentPeriod}&limit=15`);
   if (!r.ok) { document.getElementById('worstCameras').innerHTML = '<div class="empty">Error.</div>'; return; }
   const data = await r.json();
   const el = document.getElementById('worstCameras');
@@ -181,7 +181,7 @@ async function loadWorst() {
 // ── Timeline ──────────────────────────────────────────────────────────────────
 async function loadTimeline() {
   const hours = document.getElementById('timelineHours').value;
-  const r = await fetch(`/api/monitoring/timeline?hours=${hours}&limit=200`);
+  const r = await authedFetch(`/api/monitoring/timeline?hours=${hours}&limit=200`);
   if (!r.ok) { document.getElementById('timeline').innerHTML = '<div class="empty">Error.</div>'; return; }
   const data = await r.json();
   const el = document.getElementById('timeline');

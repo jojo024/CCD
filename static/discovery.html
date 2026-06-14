@@ -159,7 +159,7 @@
 
   // ── Settings
   async function loadSettings() {
-    const r = await fetch('/api/discovery/settings');
+    const r = await authedFetch('/api/discovery/settings');
     if (!r.ok) return;
     const d = await r.json();
     document.getElementById('technitium_url').value = d.technitium_url || '';
@@ -224,7 +224,7 @@
 
   // ── Pending list
   async function loadPending() {
-    const r = await fetch('/api/discovery/pending');
+    const r = await authedFetch('/api/discovery/pending');
     const list = document.getElementById('pendingList');
     if (!r.ok) { list.innerHTML = '<span style="color:var(--danger)">Failed to load.</span>'; return; }
     const items = await r.json();
