@@ -25,6 +25,7 @@ Updated as issues are discovered or resolved. Bugs fixed in the June 2026 rework
 | 2026-06-14 | BMD page showed "Select a camera from the list" indefinitely — control panel only appeared after a manual click | Auto-select first camera at end of `loadCameraList()` in `bmd.html` |
 | 2026-06-14 | Model/version info blank on all pages until dashboard was loaded at least once | `asyncio.create_task(update_models())` added to lifespan after `load_from_db()` — model info fetched at startup |
 | 2026-06-14 | Monitoring "Most used cameras" always empty without TSL tally configured, making page look broken | Replaced with "Current camera status" table using `/locations` + `/camera_status` — always populated by camera polling loop |
+| 2026-06-14 | BMD drive remaining always showed "—" — `get_full_state` and `get_extended_info` looked for `slot.activeDisk.remainingRecordTime.totalSeconds`; BMD REST API v1 exposes `slot.recordingTimeAvailable` (seconds, direct field) | Changed both workingset parsing blocks to `slot.get("recordingTimeAvailable")`; also added `if not slot: continue` guard in `get_extended_info` to match `get_full_state` |
 
 ---
 

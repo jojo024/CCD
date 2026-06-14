@@ -49,7 +49,8 @@ Key endpoints:
   GET  /presets                      — {presets: [filename, ...]}
   GET  /presets/active               — {preset: filename}
   PUT  /presets/active               — {preset: filename}
-  GET  /media/workingset             — drive remaining time
+  GET  /media/workingset             — {workingset: [{index, deviceName, status, totalSpace, remainingSpace, recordingTimeAvailable}, null, ...]}
+                                       null entries = empty/unformatted slots; recordingTimeAvailable in seconds at current format
   GET  /system/format                — {codec, recordResolution, frameRate}
 """
 
@@ -239,8 +240,9 @@ class BlackmagicDriver(CameraDriver):
         drive_remaining = None
         ws = state.get("media_workingset") or {}
         for slot in ws.get("workingset", []):
-            active = (slot or {}).get("activeDisk", {})
-            secs = (active or {}).get("remainingRecordTime", {}).get("totalSeconds")
+            if not slot:
+                continue
+            secs = slot.get("recordingTimeAvailable")
             if secs is not None:
                 drive_remaining = int(secs)
                 break
@@ -295,7 +297,9 @@ class BlackmagicDriver(CameraDriver):
                     if r.status == 200:
                         d = await r.json(content_type=None)
                         for slot in d.get("workingset", []):
-                            secs = slot.get("activeDisk", {}).get("remainingRecordTime", {}).get("totalSeconds")
+                            if not slot:
+                                continue
+                            secs = slot.get("recordingTimeAvailable")
                             if secs is not None:
                                 result["drive_remaining"] = int(secs)
                                 break

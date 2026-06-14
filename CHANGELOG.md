@@ -11,6 +11,9 @@
 - **Monitoring — Current camera status table** (`static/monitoring.html`): "Most used cameras — by PGM tally time" replaced with a real-time "Current camera status" table. Sorted online-first then by latency ascending; shows camera number, IP, location, online/offline status, latency, and model/version. Populates immediately on page load with no event history or tally integration required. The previous table was always empty without TSL UMD configured.
 - **BMD control panel auto-select** (`static/bmd.html`): First camera in the sidebar is auto-selected when the page loads. The control panel renders immediately without requiring the user to click a camera. Previously the page showed "Select a camera from the list" indefinitely.
 
+### Fixed
+- **BMD drive remaining always blank** (`app/cameras/blackmagic.py`): Both `get_full_state()` and `get_extended_info()` looked for `slot.activeDisk.remainingRecordTime.totalSeconds`; BMD REST API v1 exposes `recordingTimeAvailable` as a direct integer field on each workingset slot (seconds available at current format). Changed both parsing blocks to use `slot.get("recordingTimeAvailable")`. Also added `if not slot: continue` guard in `get_extended_info()` to handle null slots consistently with `get_full_state()`.
+
 ---
 
 ## [v1.5.0] — 2026-06-14

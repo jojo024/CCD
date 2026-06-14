@@ -708,6 +708,7 @@ Implemented after live multi-camera testing revealed that the monitoring page wa
 | 1 | Monitoring real-time status table | 30 min | Done |
 | 2 | BMD auto-select first camera | 5 min | Done |
 | 3 | Startup update_models | 5 min | Done |
+| 4 | BMD drive remaining field fix (`recordingTimeAvailable`) | 10 min | Done |
 
 > **Status:** All items implemented. Commit pending.
 
