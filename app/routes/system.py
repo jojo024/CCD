@@ -45,6 +45,10 @@ async def serve_monitoring():
 async def serve_snapshots():
     return FileResponse(os.path.join(STATIC_DIR, "snapshots.html"))
 
+@router.get("/bmd")
+async def serve_bmd():
+    return FileResponse(os.path.join(STATIC_DIR, "bmd.html"))
+
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
