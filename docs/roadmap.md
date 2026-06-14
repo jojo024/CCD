@@ -434,6 +434,55 @@ camera_states: dict[str, CameraState] = {}
 
 ---
 
+### 8 — Parallelise update_camera_frequency with gather()
+
+**Problem:** `update_camera_frequency()` in [app/routes/system.py](../app/routes/system.py) iterates cameras sequentially. Each call to `_get()` uses `asyncio.to_thread()` so the event loop is not blocked, but cameras are still processed one at a time. With 50 cameras needing a domain switch at 5 s timeout each, that is 250 s total.
+
+**Files:** [app/routes/system.py](../app/routes/system.py) — `update_camera_frequency()`
+
+**Implementation:**
+- Collect the list of cameras that need a frequency switch (same filter logic as now)
+- Extract the HTTP call into an inner `async def _switch(ip)` coroutine reusing the existing `_get()` helper and `HTTPDigestAuth` (do not switch to aiohttp — Panasonic requires Digest auth)
+- Replace the `for` loop with `asyncio.gather(*[_switch(ip) for ip in targets])`
+- Parse results list to build `rebooting` and log failures
+
+**Effort:** ~20 minutes
+**Impact:** 50 cameras: 250 s → 5 s. Event loop stays responsive throughout.
+
+**Note:** Do not use `aiohttp.BasicAuth` as suggested in the external analysis doc — Panasonic cameras require HTTP Digest auth. Keep `HTTPDigestAuth` from the `requests` library via the existing `_get()` wrapper.
+
+---
+
+### 9 — Parallelise apply_camera_format with phased gather()
+
+**Problem:** `apply_camera_format()` in [app/routes/system.py](../app/routes/system.py) processes every camera sequentially. Each camera requires up to four round trips (query, domain switch, format set, recheck) plus a 20 s reboot wait for cameras crossing a frequency domain boundary. With 150 cameras this can take 10+ minutes.
+
+**Files:** [app/routes/system.py](../app/routes/system.py) — `apply_camera_format()`
+
+**Implementation — three phases, each using gather():**
+
+Phase 1 — Query all cameras in parallel:
+- `gather()` a `_query(ip)` coroutine for every online unique IP that reads current format hex via `QSA:87`
+- Partition results into three buckets: `needs_domain_switch`, `needs_format_only`, `already_correct`
+
+Phase 2 — Domain switches in parallel, then one shared sleep:
+- `gather()` `_switch_domain(ip)` for every IP in `needs_domain_switch`
+- After gather completes, `await asyncio.sleep(20)` once (not per camera — all cameras reboot in parallel)
+- Move successfully switched cameras into `needs_format_only`
+
+Phase 3 — Format set + recheck in parallel:
+- `gather()` `_set_format(ip)` for every IP in `needs_format_only` (sends `OSA:87:{hex}`, sleeps 1 s, rechecks)
+- Collect updated / already_correct / failed from results
+
+Keep `HTTPDigestAuth` and the existing `_get()` helper throughout. Do not switch to aiohttp.
+
+**Effort:** ~45 minutes
+**Impact:** Worst case (all cameras need domain switch): query phase 5 s + sleep 20 s + format phase 5 s = 30 s total, vs current 10+ minutes. Cameras that only need a format set complete in ~10 s.
+
+**Note:** The external analysis doc proposed a "simplified" version that omits the domain-switch logic entirely and uses wrong auth (`aiohttp.BasicAuth`). That implementation would silently skip the reboot wait and fail Digest auth. The phased approach above is required to preserve correct behaviour.
+
+---
+
 ## v1.3.0 Priority table
 
 | # | Item | Effort | Status |
@@ -442,6 +491,8 @@ camera_states: dict[str, CameraState] = {}
 | 4 | CORS restriction | 15 min | Done — commit 9093540 |
 | 3 | WebSocket parallel broadcast | 15 min | Done — commit 9093540 |
 | 7 | Staggered polling | 30 min | Pending |
+| 8 | Parallelise update_camera_frequency | 20 min | Pending |
 | 2 | aiohttp connection pooling | 1 h | Pending |
+| 9 | Parallelise apply_camera_format (phased) | 45 min | Pending |
 | 6 | Unified camera state dataclass | 2.5 h | Pending |
 | 1 | Async SQLAlchemy | 4 h | Pending |
