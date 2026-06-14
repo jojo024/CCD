@@ -13,7 +13,6 @@ export function setupDarkMode(iconId = "darkModeIcon") {
   const isDark = localStorage.getItem("darkMode") !== "false";
   document.documentElement.classList.toggle("light", !isDark);
   _updateBtn(iconId, isDark);
-  document.body.classList.add("ready");
 }
 
 export function toggleDarkMode(iconId = "darkModeIcon") {

@@ -319,6 +319,6 @@ body {
 }
 .scene-card:hover { border-color: var(--accent); }
 
-/* ── Fade-in ─────────────────────────────────────────────────── */
-body { opacity: 0; transition: opacity 0.25s; }
-body.ready { opacity: 1; }
+/* ── Fade-in (pure CSS — no JS dependency) ───────────────────── */
+@keyframes page-fadein { from { opacity: 0 } to { opacity: 1 } }
+body { animation: page-fadein 0.2s ease both; }

@@ -144,6 +144,15 @@
     for (const ip in data) {
       const st = data[ip];
       updateRowStatus(ip, st.status, st.latency);
+
+      // Update model/version display if the WS broadcast carries it (populated
+      // after update_models() finishes at startup — may arrive on the first
+      // poll cycle, ~10 s after page load).
+      if (st.model) {
+        const el = document.querySelector(`[data-model="${ip}"]`);
+        if (el) el.textContent = st.model + (st.version ? ' · ' + st.version : '');
+      }
+
       const ms = Number(st.latency ?? Infinity);
       // Use CSS custom properties from tokens.css — Tailwind utility classes are not loaded.
       const color = st.status !== 'online' ? 'var(--danger)'
@@ -264,7 +273,7 @@
                    onmouseover="this.style.textDecoration='underline'"
                    onmouseout="this.style.textDecoration='none'">${cam.url}</a>
               </div>
-              ${cam.model ? `<div style="font-size:0.7rem;color:var(--text-dim);">${cam.model}${cam.version ? ' · ' + cam.version : ''}</div>` : ''}
+              <div class="cam-model" data-model="${cam.url}" style="font-size:0.7rem;color:var(--text-dim);min-height:1em;">${cam.model ? cam.model + (cam.version ? ' · ' + cam.version : '') : ''}</div>
             </div>
           </div>
           <div style="display:flex;gap:0.4rem;">

@@ -196,6 +196,7 @@ async def async_camera_status() -> dict:
                 "latency": state.camera_status_cache.get(ip, {}).get("latency"),
                 "format": cam.get("format", ""),
                 "model": cam.get("model", ""),
+                "version": cam.get("version", ""),
             }
 
     # Detect transitions and handle side-effects (A, C)
@@ -276,6 +277,7 @@ async def fast_recovery_poll() -> None:
                     "latency": latency,
                     "format": cam_data.get("format", ""),
                     "model": cam_data.get("model", ""),
+                    "version": cam_data.get("version", ""),
                 }
                 changed[ip] = entry
                 state.last_sent_status[ip] = entry
