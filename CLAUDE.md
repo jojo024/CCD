@@ -69,7 +69,7 @@ app/routes/
   inventory.py         CSV upload/download, in-browser edit, CRUD API
   system.py            time sync, format change, log management, page serving
   discovery.py         /api/discovery/* (settings, scan, pending, approve, dismiss)
-  bmd.py               /api/bmd/{ip}/extended, /api/bmd/{ip}/record
+  bmd.py               /api/bmd/* — full BMD REST proxy (state, lens, video, color, transport, presets)
   routing.py           /api/routing/* (status, settings, take, interrogate, tally)
   monitoring.py        /api/monitoring/* (events, uptime, most-used, fleet summary, timeline)
 bridge/
@@ -85,6 +85,7 @@ static/
   settings.html        format / time sync / scene settings
   edit.html            in-browser camera inventory editor
   scene_settings.html  scene definition editor
+  bmd.html             BMD camera control panel (lens, exposure, color correction, transport, presets)
   login.html           login page (served at GET /login; redirects to ?next= after success)
   nav.js               shared auth widget — calls /api/me, shows user + Logout on every page
   theme.js             dark/light mode toggle helpers (import in each page's module script)
@@ -109,6 +110,34 @@ Configure all three via `PUT /api/routing/settings`. See `/routing` page for liv
 
 ### Known Issues
 See [docs/known-issues.md](docs/known-issues.md) for the full list. Active issues as of v1.3.0 (in progress): async SQLAlchemy migration pending, aiohttp connection pooling pending, `apply_camera_format` still sequential per-camera. All blocking `requests` calls were fixed in v1.2.0.
+
+## Blackmagic Design Camera Protocol
+
+Base URL: `http://{ip}/control/api/v1/`
+Auth: Bearer token per camera (`Camera.auth_token` DB field, falls back to `BMD_API_TOKEN` env var).
+Firmware requirement: 8.6+ for Pocket Cinema cameras; Studio Camera Micro from launch firmware.
+
+All BMD control goes through CCD as a proxy — browsers talk to CCD, CCD talks to cameras.
+The `/api/bmd/{ip}/state` endpoint fetches ~20 properties concurrently in one call.
+
+Key property paths (relative to base URL):
+- `lens/focus`, `lens/iris`, `lens/zoom` — normalised 0-1 float
+- `lens/focus/doAutoFocus`, `video/whiteBalance/doAuto` — PUT with empty body to trigger
+- `video/whiteBalance` — Kelvin int; `video/gain` — dB int; `video/iso` — ISO int
+- `video/shutter` — `{shutterSpeed: int}` (denominator) or `{shutterAngle: int}` (degrees × 100)
+- `video/ndFilter` — stop count int (0 = clear)
+- `video/autoExposure` — `{mode: "Off"|"Continuous"|"OneShot", type: ""|"Iris"|"Shutter"}`
+- `colorCorrection/lift|gamma|gain|offset` — `{luma, red, green, blue}` floats; gain neutral = 1.0
+- `colorCorrection/contrast` — `{pivot: 0-1, adjust: 0-2}`; adjust neutral = 1.0
+- `colorCorrection/color` — `{hue: -1 to 1, saturation: 0-2}`
+- `transports/0/record` — `{recording: bool}`; `transports/0/timecode` — BCD int
+- `presets` — `{presets: [filename.cset, ...]}`; `presets/active` — `{preset: filename.cset}`
+
+Timecode is returned as a BCD-encoded integer — `_bcd_to_timecode()` in `blackmagic.py` decodes it.
+Snapshots and clock-set are not available in REST API v1; `get_snapshot()` returns None, `sync_time()` returns False.
+
+**Reference:** API surface and BCD timecode handling inspired by
+[DylanSpeiser/BM-Camera-Control-WebUI](https://github.com/DylanSpeiser/BM-Camera-Control-WebUI).
 
 ## Camera Protocol (Panasonic)
 

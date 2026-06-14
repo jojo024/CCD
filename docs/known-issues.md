@@ -33,6 +33,10 @@ Updated as issues are discovered or resolved. Bugs fixed in the June 2026 rework
 | 2026-06-14 | No logged-in user shown on nav across pages; login used `prompt()` dialogs | Added `GET /api/me`, `static/nav.js`, `static/login.html`; all 9 pages updated; removed `prompt()` flow from `index.html` |
 | 2026-06-14 | Emoji moon/sun icons in theme toggle buttons and scene cards | Replaced with "Light"/"Dark" text labels in `theme.js`; "DAY"/"IR" text in `scene_settings.html` |
 | 2026-06-14 | `ccd.db-shm` and `ccd.db-wal` SQLite WAL sidecar files tracked in git | Added to `.gitignore`; removed from tracking with `git rm --cached` |
+| 2026-06-14 | Monitoring, Snapshots, Discovery pages silently showed blank content on 401 | Added `authedFetch()` to `nav.js`; all three pages now redirect to `/login?next=<path>` on 401 instead of swallowing the error |
+| 2026-06-14 | `UnicodeEncodeError` on Windows cp1252 console for startup banner box-drawing characters | `app/log.py` wraps `sys.stderr.buffer` in a UTF-8 `TextIOWrapper` at import time; `RotatingFileHandler` also set to `encoding='utf-8'` |
+| 2026-06-14 | Typo in credential error message: "set py=true" instead of "set DEV_MODE=true" | Fixed in `main.py` lifespan `RuntimeError` message |
+| 2026-06-14 | BMD cameras had no dedicated control UI — only recording toggle and extended lens data | Full BMD control panel added at `/bmd`; 30+ REST endpoints covering lens, exposure, color correction, transport, presets |
 
 ---
 

@@ -27,6 +27,47 @@
 - `index.html`: removed inline `showLogin()` / `logout()` prompt dialogs; nav widget handles auth display.
 - `scene_settings.html`: sun/moon emoji scene icons replaced with "DAY" / "IR" text labels.
 
+### BMD Camera Control (new feature)
+Inspired by [BM-Camera-Control-WebUI](https://github.com/DylanSpeiser/BM-Camera-Control-WebUI) by Dylan Speiser.
+That project documents the full Blackmagic REST API surface (v1 firmware 8.6+) and demonstrated
+WebSocket-based real-time property subscriptions, normalised lens ranges, BCD timecode decoding,
+and a per-property GET/PUT pattern for every camera parameter. CCD adapts this as a server-side
+proxy so the browser talks to CCD rather than directly to cameras on the production LAN.
+
+- **`GET /api/bmd/{ip}/state`** — fetches all 20 BMD properties concurrently via `asyncio.gather`
+  (~2 s for a full panel refresh); returns lens, video, color correction, transport, presets,
+  timecode (decoded to HH:MM:SS:FF), drive remaining (formatted).
+- **Lens endpoints** — `GET/PUT /api/bmd/{ip}/lens/focus|iris|zoom` (normalised 0-1);
+  `POST .../lens/focus/auto` triggers autofocus.
+- **Video/Exposure endpoints** — white balance + auto WB trigger, WB tint, gain (dB), ISO,
+  shutter (speed or angle mode), ND filter stop, auto exposure mode/type.
+- **Color Correction endpoints** — `GET/PUT` for lift, gamma, gain, offset (all 4-channel
+  luma/red/green/blue); contrast (pivot + adjust); color (hue + saturation); luma contribution.
+- **Transport endpoints** — `POST .../transport/play|stop`; `GET .../transport/timecode`.
+- **Presets** — `GET .../presets` (list .cset files); `GET/PUT .../presets/active`.
+- **`static/bmd.html`** at `GET /bmd` — full camera control panel:
+  - Left panel: BMD cameras from inventory with live recording/online indicator dots;
+    preset dropdown.
+  - Transport section: pulsing record button, HH:MM:SS:FF timecode, drive remaining,
+    play/stop buttons.
+  - Lens section: focus, iris (with f-stop label), zoom (with focal length label) sliders;
+    Auto Focus button.
+  - Exposure section: WB preset buttons (3200–7500 K) + Kelvin slider + Auto WB; WB tint
+    slider; gain dB buttons; ISO buttons; shutter input; ND filter buttons; auto exposure
+    mode selector.
+  - Color correction section: lift/gamma/gain/offset per LRGB channel numeric inputs;
+    contrast pivot + adjust sliders; color hue + saturation sliders; luma contribution
+    slider; Reset All button (restores neutral values).
+  - State polls every 3 s via `/api/bmd/{ip}/state`; uses `authedFetch` for 401 redirect.
+- **`app/cameras/blackmagic.py`** — `get_full_state()`, `api_get()`, `api_put()` helpers;
+  `_bcd_to_timecode()` BCD decoder; `_fmt_drive()` drive-remaining formatter.
+- **`authedFetch` in `nav.js`** — 401-detecting fetch wrapper used by monitoring, snapshots,
+  discovery, and BMD pages; redirects to `/login?next=<path>` on auth failure.
+- **BMD nav link** added to all 10 pages.
+- **UTF-8 console logging** — `app/log.py` now wraps `sys.stderr.buffer` in a UTF-8
+  `TextIOWrapper` at import time so startup banners with box-drawing characters render
+  correctly on Windows cp1252 consoles.
+
 ### Pending for v1.3.0
 - Item 2 — aiohttp connection pooling (1 h)
 - Item 9 — Parallelise `apply_camera_format` phased gather (45 min)
