@@ -1,6 +1,6 @@
 import os
 from sqlmodel import SQLModel, Session, create_engine
-from sqlalchemy import event as _sa_event
+from sqlalchemy import event as _sa_event, text as _sa_text
 
 from app.config import BASE_DIR
 
@@ -18,8 +18,27 @@ def _set_wal(dbapi_conn, _record):
 
 
 def init_db() -> None:
-    """Create all tables if they don't exist."""
+    """Create all tables if they don't exist, then apply column migrations."""
     SQLModel.metadata.create_all(engine)
+    _migrate()
+
+
+def _migrate() -> None:
+    """Add columns introduced after the initial schema without dropping existing data."""
+    migrations = [
+        ("camera",       "maintenance", "ALTER TABLE camera ADD COLUMN maintenance BOOLEAN NOT NULL DEFAULT 0"),
+        ("camera",       "auth_token",  "ALTER TABLE camera ADD COLUMN auth_token TEXT NOT NULL DEFAULT ''"),
+        ("cameraevent",  "extra",       "ALTER TABLE cameraevent ADD COLUMN extra TEXT NOT NULL DEFAULT ''"),
+    ]
+    with engine.connect() as conn:
+        for table, column, sql in migrations:
+            rows = conn.execute(
+                _sa_text(f"PRAGMA table_info({table})")
+            ).fetchall()
+            existing = {r[1] for r in rows}
+            if column not in existing:
+                conn.execute(_sa_text(sql))
+        conn.commit()
 
 
 def get_session() -> Session:
