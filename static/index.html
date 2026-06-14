@@ -49,8 +49,8 @@
     <a href="/monitoring" class="nav-link">Monitoring</a>
   </div>
   <div class="nav-actions">
-    <span class="nav-user" id="currentUser" onclick="showLogin()">LOGIN: <strong id="userDisplay">—</strong></span>
-    <button class="nav-icon-btn" onclick="toggleDarkMode()" id="darkModeIcon" title="Toggle theme">🌙</button>
+    <span id="currentUser"></span>
+    <button class="nav-icon-btn" onclick="toggleDarkMode()" id="darkModeIcon" title="Toggle theme">Light</button>
   </div>
 </nav>
 
@@ -125,33 +125,6 @@
   let username = '';
   let password = '';
 
-  function showLogin() {
-    const u = prompt("Enter username:");
-    const p = prompt("Enter password:");
-    if (!u || !p) return;
-    fetch('/login', {
-      method: 'POST',
-      headers: {'Content-Type':'application/json'},
-      body: JSON.stringify({username:u, password:p})
-    }).then(r => r.json()).then(d => {
-      if (d.status === "logged in") {
-        localStorage.setItem("camUser", u);
-        localStorage.setItem("camPass", p);
-        document.getElementById('userDisplay').textContent = u;
-        window.location.reload();
-      } else {
-        alert("Login failed: " + (d.error || "Unknown error"));
-      }
-    }).catch(() => alert("Login request failed."));
-  }
-
-  function logout() {
-    fetch('/logout').then(() => {
-      localStorage.removeItem("camUser");
-      localStorage.removeItem("camPass");
-      window.location.reload();
-    });
-  }
 
   async function clearLog() {
     if (!confirm("Clear the log?")) return;
@@ -532,9 +505,6 @@
 
   window.addEventListener('DOMContentLoaded', () => {
     document.body.classList.add('ready');
-    const u = localStorage.getItem("camUser");
-    if (u) document.getElementById('userDisplay').textContent = u;
-
     setFilter(activeFilter);  // restore saved filter
     fetch('/update_models').then(() => loadLocations());
 
@@ -551,5 +521,6 @@
     };
   });
 </script>
+<script src="/static/nav.js"></script>
 </body>
 </html>

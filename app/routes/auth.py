@@ -18,6 +18,13 @@ def require_auth(request: HTTPConnection) -> None:
         raise HTTPException(status_code=401, detail="Not authenticated")
 
 
+@router.get("/api/me")
+async def me(request: Request):
+    """Return the currently logged-in username, or null if not authenticated.
+    Always 200 — the frontend uses the value to decide what to show."""
+    return {"user": request.session.get("user")}
+
+
 @router.get("/login")
 async def serve_login():
     return FileResponse(os.path.join(STATIC_DIR, "login.html"))

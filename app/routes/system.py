@@ -112,28 +112,34 @@ async def update_camera_frequency(data: dict):
         raise HTTPException(status_code=400, detail="Invalid format name")
 
     target_domain = freq_domain_map.get(hex_val.upper(), "")
-    rebooting = []
     auth = HTTPDigestAuth(username, password)
 
-    for cams in state.location_map.values():
-        for cam in cams:
-            ip = cam["url"]
-            if state.camera_status_cache.get(ip, {}).get("status") != "online":
-                continue
-            current_format = cam.get("format", "").replace("0x", "").upper().zfill(2)
-            current_domain = freq_domain_map.get(current_format, "")
-            if current_domain != target_domain:
-                try:
-                    r = await _get(
-                        f"http://{ip}/cgi-bin/aw_cam?cmd=OSE:77:{target_domain}&res=1",
-                        auth, timeout=5,
-                    )
-                    if r.status_code == 200:
-                        rebooting.append(ip)
-                        log_event("FREQ_SWITCH", f"{ip} -> domain {target_domain}")
-                except Exception as e:
-                    log_error("FREQ_SWITCH_FAIL", f"{ip} -> {e}")
+    targets = [
+        cam["url"]
+        for cams in state.location_map.values()
+        for cam in cams
+        if state.camera_status_cache.get(cam["url"], {}).get("status") == "online"
+        and freq_domain_map.get(
+            cam.get("format", "").replace("0x", "").upper().zfill(2), ""
+        ) != target_domain
+    ]
 
+    async def _switch(ip: str) -> str | None:
+        try:
+            r = await _get(
+                f"http://{ip}/cgi-bin/aw_cam?cmd=OSE:77:{target_domain}&res=1",
+                auth, timeout=5,
+            )
+            if r.status_code == 200:
+                log_event("FREQ_SWITCH", f"{ip} -> domain {target_domain}")
+                return ip
+            log_error("FREQ_SWITCH_FAIL", f"{ip} status {r.status_code}")
+        except Exception as e:
+            log_error("FREQ_SWITCH_FAIL", f"{ip} -> {e}")
+        return None
+
+    results = await asyncio.gather(*[_switch(ip) for ip in targets])
+    rebooting = [ip for ip in results if ip]
     return {"rebooting": rebooting}
 
 

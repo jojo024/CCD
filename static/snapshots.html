@@ -65,7 +65,8 @@
   <div class="nav-actions">
     <span id="progressLabel" style="font-size:0.75rem;color:var(--text-muted);"></span>
     <button class="btn btn-ghost btn-sm" onclick="restartCycle()" style="margin-left:0.5rem;">↺ Restart</button>
-    <button class="nav-icon-btn" onclick="toggleDarkMode()" title="Toggle theme">🌙</button>
+    <span id="currentUser"></span>
+    <button class="nav-icon-btn" onclick="toggleDarkMode()" id="darkModeIcon" title="Toggle theme">Light</button>
   </div>
 </nav>
 
@@ -247,5 +248,6 @@ function restartCycle() { cycleIdx = 0; document.getElementById('progressLabel')
 
 loadCameras().then(() => { fetchNextBatch(); });
 </script>
+<script src="/static/nav.js"></script>
 </body>
 </html>

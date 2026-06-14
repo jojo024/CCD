@@ -159,14 +159,26 @@ async def update_models() -> dict:
 
 # ── Full poll cycle ───────────────────────────────────────────────────────────
 
+_POLL_BATCH_SIZE = 15
+_POLL_BATCH_DELAY = 0.5  # seconds between batches — smooths switch load
+
+
 async def async_camera_status() -> dict:
-    """Poll all cameras, update caches, broadcast delta, fire alerts and write events."""
-    tasks = [
-        _poll_camera(cam["url"], cam.get("camera_type", "panasonic"))
+    """Poll all cameras in staggered batches, update caches, broadcast delta."""
+    all_cams = [
+        (cam["url"], cam.get("camera_type", "panasonic"))
         for cams in state.location_map.values()
         for cam in cams
     ]
-    results = await asyncio.gather(*tasks)
+    results = []
+    for i in range(0, len(all_cams), _POLL_BATCH_SIZE):
+        batch = all_cams[i : i + _POLL_BATCH_SIZE]
+        batch_results = await asyncio.gather(
+            *[_poll_camera(ip, ct) for ip, ct in batch]
+        )
+        results.extend(batch_results)
+        if i + _POLL_BATCH_SIZE < len(all_cams):
+            await asyncio.sleep(_POLL_BATCH_DELAY)
 
     for ip, status, latency in results:
         state.camera_status_cache[ip] = {"status": status, "latency": latency}

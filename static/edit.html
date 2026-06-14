@@ -62,7 +62,8 @@
     <a href="/monitoring" class="nav-link">Monitoring</a>
   </div>
   <div class="nav-actions">
-    <button class="nav-icon-btn" onclick="toggleDarkMode()" id="darkModeIcon">🌙</button>
+    <span id="currentUser"></span>
+    <button class="nav-icon-btn" onclick="toggleDarkMode()" id="darkModeIcon" title="Toggle theme">Light</button>
   </div>
 </nav>
 
@@ -334,5 +335,6 @@
   setupDarkMode();
   window.toggleDarkMode = toggleDarkMode;
 </script>
+<script src="/static/nav.js"></script>
 </body>
 </html>

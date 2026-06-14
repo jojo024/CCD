@@ -10,16 +10,19 @@
  */
 
 export function setupDarkMode(iconId = "darkModeIcon") {
-  const isDark = localStorage.getItem("darkMode") === "true";
-  document.documentElement.classList.toggle("dark", isDark);
-  const icon = document.getElementById(iconId);
-  if (icon) icon.textContent = isDark ? "🌙" : "☀️";
+  const isDark = localStorage.getItem("darkMode") !== "false";
+  document.documentElement.classList.toggle("light", !isDark);
+  _updateBtn(iconId, isDark);
   document.body.classList.add("ready");
 }
 
 export function toggleDarkMode(iconId = "darkModeIcon") {
-  const isDark = document.documentElement.classList.toggle("dark");
-  localStorage.setItem("darkMode", isDark);
-  const icon = document.getElementById(iconId);
-  if (icon) icon.textContent = isDark ? "🌙" : "☀️";
+  const isNowLight = document.documentElement.classList.toggle("light");
+  localStorage.setItem("darkMode", isNowLight ? "false" : "true");
+  _updateBtn(iconId, !isNowLight);
+}
+
+function _updateBtn(id, isDark) {
+  const btn = document.getElementById(id);
+  if (btn) btn.textContent = isDark ? "Light" : "Dark";
 }

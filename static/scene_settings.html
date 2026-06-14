@@ -41,7 +41,8 @@
     <a href="/monitoring" class="nav-link">Monitoring</a>
   </div>
   <div class="nav-actions">
-    <button class="nav-icon-btn" onclick="toggleDarkMode()" id="darkModeIcon" title="Toggle theme">🌙</button>
+    <span id="currentUser"></span>
+    <button class="nav-icon-btn" onclick="toggleDarkMode()" id="darkModeIcon" title="Toggle theme">Light</button>
   </div>
 </nav>
 
@@ -77,7 +78,7 @@
   <div class="ccd-card-header">Select Preset</div>
   <div class="scene-grid" id="sceneGrid">
     <div class="scene-card selected" data-scene="1" onclick="selectScene(1)">
-      <div class="scene-icon">☀️</div>
+      <div class="scene-icon" style="font-size:1.1rem;font-weight:700;color:var(--accent)">DAY</div>
       <div class="scene-title">Day (Scene 1)</div>
       <div class="scene-desc">Standard broadcast settings for daylight conditions. Iris manual, WB 4000K, Gamma HD, Detail off.</div>
       <div class="cmd-list">
@@ -92,7 +93,7 @@
     </div>
 
     <div class="scene-card" data-scene="2" onclick="selectScene(2)">
-      <div class="scene-icon">🌙</div>
+      <div class="scene-icon" style="font-size:1.1rem;font-weight:700;color:var(--accent)">IR</div>
       <div class="scene-title">IR / Night (Scene 2)</div>
       <div class="scene-desc">Low-light and IR camera settings. Same image parameters as Day but Day/Night switched to IR mode.</div>
       <div class="cmd-list">
@@ -200,5 +201,6 @@
   setupDarkMode();
   window.toggleDarkMode = toggleDarkMode;
 </script>
+<script src="/static/nav.js"></script>
 </body>
 </html>

@@ -78,7 +78,8 @@
       <button class="btn btn-ghost btn-sm" onclick="setStyle('grid')" id="btn-grid">Grid</button>
       <button class="btn btn-ghost btn-sm" onclick="setStyle('compact')" id="btn-compact">Dots</button>
     </div>
-    <button class="nav-icon-btn" onclick="toggleDarkMode()" id="darkModeIcon" title="Toggle theme">🌙</button>
+    <span id="currentUser"></span>
+    <button class="nav-icon-btn" onclick="toggleDarkMode()" id="darkModeIcon" title="Toggle theme">Light</button>
   </div>
 </nav>
 
@@ -189,5 +190,6 @@
     setInterval(fetchData, 30000);
   });
 </script>
+<script src="/static/nav.js"></script>
 </body>
 </html>
