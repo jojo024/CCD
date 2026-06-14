@@ -8,7 +8,7 @@ Auth:      Bearer token (configured on camera web UI, stored per-camera in DB or
 Firmware requirement: 8.6+ for Pocket Cinema; Studio Camera Micro supported from launch firmware.
 
 Key endpoints:
-  GET  /system                       — codecFormat, videoFormat
+  GET  /system                       — softwareVersion, productName, deviceName, codecFormat, videoFormat
   GET  /video                        — videoFormat details
   GET  /lens                         — iris, zoom, focus (all at once)
   GET  /lens/iris                    — {normalised, apertureStop}
@@ -131,27 +131,41 @@ class BlackmagicDriver(CameraDriver):
     # ------------------------------------------------------------ get_info
 
     async def get_info(self, ip: str) -> CameraInfo:
-        model, version = "Blackmagic Studio Camera", ""
+        model, version, fmt = "Blackmagic Studio Camera", "", ""
         try:
             async with aiohttp.ClientSession() as session:
-                # /system/format returns {codec, recordResolution, frameRate} flat —
-                # same endpoint used by get_full_state() and confirmed to work.
-                async with session.get(
-                    f"http://{ip}{_BASE}/system/format",
-                    headers=self._auth_headers(ip),
-                    timeout=aiohttp.ClientTimeout(total=2),
-                ) as r:
-                    if r.status == 200:
-                        data = await r.json(content_type=None)
-                        codec = data.get("codec", "")
-                        fr = data.get("frameRate", "")
-                        version = " ".join(p for p in [codec, fr] if p)
+                # /system returns softwareVersion (actual firmware) + productName/deviceName
+                try:
+                    async with session.get(
+                        f"http://{ip}{_BASE}/system",
+                        headers=self._auth_headers(ip),
+                        timeout=aiohttp.ClientTimeout(total=2),
+                    ) as r:
+                        if r.status == 200:
+                            data = await r.json(content_type=None)
+                            version = data.get("softwareVersion", "")
+                            product = data.get("productName", "") or data.get("deviceName", "")
+                            if product:
+                                model = product
+                except Exception:
+                    pass
+                # /system/format returns {codec, recordResolution, frameRate} for the fmt field
+                try:
+                    async with session.get(
+                        f"http://{ip}{_BASE}/system/format",
+                        headers=self._auth_headers(ip),
+                        timeout=aiohttp.ClientTimeout(total=2),
+                    ) as r:
+                        if r.status == 200:
+                            data = await r.json(content_type=None)
+                            codec = data.get("codec", "")
+                            fr = data.get("frameRate", "")
+                            fmt = " ".join(p for p in [codec, fr] if p)
+                except Exception:
+                    pass
         except Exception as e:
             logger.warning(f"BlackmagicDriver.get_info({ip}): {e}")
-
-        # BMD REST API v1 does not expose firmware version; surface codec+framerate
-        # as the version string so the dashboard has something useful to display.
-        return CameraInfo(model=model, version=version, fmt=version)
+        return CameraInfo(model=model, version=version, fmt=fmt)
 
     # --------------------------------------------------------- get_snapshot
 
