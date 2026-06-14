@@ -39,11 +39,10 @@
     <a href="/" class="nav-link">Dashboard</a>
     <a href="/heatmap" class="nav-link">Heatmap</a>
     <a href="/snapshots" class="nav-link">Snapshots</a>
-    <a href="/camera_settings" class="nav-link">Settings</a>
-    <a href="/edit_csv" class="nav-link">Inventory</a>
+    <a href="/camera_settings" class="nav-link">Panasonic PTZ</a>
+    <a href="/edit_csv" class="nav-link">Settings</a>
     <a href="/static/scene_settings.html" class="nav-link">Scenes</a>
     <a href="/discovery" class="nav-link">Discovery</a>
-    <a href="/routing" class="nav-link">Routing</a>
     <a href="/monitoring" class="nav-link active">Monitoring</a>
     <a href="/bmd" class="nav-link">BMD</a>
   </div>
@@ -70,10 +69,10 @@
 
   <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem;">
 
-    <!-- Most used cameras (left) -->
+    <!-- Current camera status (left) -->
     <div class="card">
-      <div class="section-title">Most used cameras — by PGM tally time</div>
-      <div id="mostUsed"><div class="empty">Loading…</div></div>
+      <div class="section-title">Current camera status</div>
+      <div id="currentStatus"><div class="empty">Loading…</div></div>
     </div>
 
     <!-- Worst uptime (right) -->
@@ -106,7 +105,6 @@ function setPeriod(p) {
   currentPeriod = p;
   document.querySelectorAll('.period-btn').forEach(b => b.classList.toggle('active', b.dataset.period === p));
   loadFleet();
-  loadMostUsed();
   loadWorst();
 }
 
@@ -127,30 +125,56 @@ async function loadFleet() {
   `;
 }
 
-// ── Most used ─────────────────────────────────────────────────────────────────
-async function loadMostUsed() {
-  const r = await authedFetch(`/api/monitoring/most-used?period=${currentPeriod}&limit=15`);
-  if (!r.ok) { document.getElementById('mostUsed').innerHTML = '<div class="empty">Error loading data.</div>'; return; }
-  const data = await r.json();
-  const el = document.getElementById('mostUsed');
-  if (!data.length) { el.innerHTML = '<div class="empty">No tally data recorded yet.</div>'; return; }
+// ── Current camera status ─────────────────────────────────────────────────────
+async function loadCurrentStatus() {
+  const [locR, statusR] = await Promise.all([
+    authedFetch('/locations'),
+    authedFetch('/camera_status'),
+  ]);
+  const el = document.getElementById('currentStatus');
+  if (!locR.ok || !statusR.ok) { el.innerHTML = '<div class="empty">Error loading data.</div>'; return; }
 
-  const maxPgm = Math.max(...data.map(c => c.pgm_seconds), 1);
-  el.innerHTML = `<table class="mt">
-    <thead><tr><th>#</th><th>Camera</th><th>Location</th><th>PGM time</th><th>PVW time</th><th></th></tr></thead>
-    <tbody>${data.map((c, i) => `<tr>
-      <td style="color:var(--text-muted);font-size:0.75rem;">${i+1}</td>
-      <td><strong>${c.number || '—'}</strong></td>
-      <td style="color:var(--text-muted);">${c.location}</td>
-      <td>
-        <span class="badge-pgm">${c.pgm_time_human}</span>
-      </td>
-      <td><span class="badge-pvw">${c.pvw_time_human}</span></td>
-      <td style="min-width:80px;">
-        <div class="bar-wrap"><div class="bar" style="width:${Math.round(c.pgm_seconds/maxPgm*100)}%;background:var(--danger);"></div></div>
-      </td>
-    </tr>`).join('')}</tbody>
-  </table>`;
+  const locs = await locR.json();
+  const statusMap = await statusR.json();
+
+  const cameras = [];
+  for (const [loc, cams] of Object.entries(locs)) {
+    for (const cam of cams) {
+      const st = statusMap[cam.url] || {};
+      cameras.push({
+        number: cam.number, location: loc, url: cam.url,
+        model: cam.model, version: cam.version,
+        status: st.status || 'unknown', latency: st.latency,
+      });
+    }
+  }
+
+  if (!cameras.length) { el.innerHTML = '<div class="empty">No cameras in inventory.</div>'; return; }
+
+  // Online first, then sorted by latency ascending
+  cameras.sort((a, b) => {
+    const aOnline = a.status === 'online', bOnline = b.status === 'online';
+    if (aOnline !== bOnline) return aOnline ? -1 : 1;
+    return (a.latency ?? Infinity) - (b.latency ?? Infinity);
+  });
+
+  el.innerHTML = `<div style="max-height:380px;overflow-y:auto;">
+    <table class="mt">
+      <thead><tr><th>Camera</th><th>Location</th><th>Status</th><th>Latency</th><th>Model</th></tr></thead>
+      <tbody>${cameras.map(c => {
+        const online = c.status === 'online';
+        const col = online ? 'var(--success)' : c.status === 'unknown' ? 'var(--text-muted)' : 'var(--danger)';
+        const info = c.model ? (c.version ? `${c.model} · ${c.version}` : c.model) : '—';
+        return `<tr>
+          <td><strong>${c.number || '—'}</strong> <span style="font-size:0.7rem;color:var(--text-muted);font-family:monospace;">${c.url}</span></td>
+          <td style="color:var(--text-muted);">${c.location}</td>
+          <td style="color:${col};font-weight:600;">${c.status}</td>
+          <td style="font-family:monospace;font-size:0.78rem;">${c.latency != null ? c.latency+'ms' : '—'}</td>
+          <td style="font-size:0.72rem;color:var(--text-muted);">${info}</td>
+        </tr>`;
+      }).join('')}</tbody>
+    </table>
+  </div>`;
 }
 
 // ── Worst uptime ──────────────────────────────────────────────────────────────
@@ -213,13 +237,15 @@ async function loadTimeline() {
 
 function loadAll() {
   loadFleet();
-  loadMostUsed();
+  loadCurrentStatus();
   loadWorst();
   loadTimeline();
 }
 
-loadAll();
-setInterval(loadAll, 30000);
+window.addEventListener('DOMContentLoaded', () => {
+  loadAll();
+  setInterval(loadAll, 30000);
+});
 </script>
 <script src="/static/nav.js"></script>
 </body>

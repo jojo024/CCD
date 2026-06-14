@@ -19,7 +19,7 @@ from app.db import init_db, get_session
 from app.db_models import Camera
 from app.log import logger
 from app.services.inventory import import_csv_to_db, load_from_db
-from app.services.status import periodic_status_update, fast_recovery_poll
+from app.services.status import periodic_status_update, fast_recovery_poll, update_models
 from app.services import swp08 as swp08_svc
 from app.services import emberplus as emberplus_svc
 from app.services import tsl as tsl_svc
@@ -54,6 +54,7 @@ async def lifespan(app: FastAPI):
         logger.info(f"DB already has {count} cameras — skipping CSV seed")
 
     load_from_db()
+    asyncio.create_task(update_models())
     asyncio.create_task(periodic_status_update())
     asyncio.create_task(fast_recovery_poll())
 

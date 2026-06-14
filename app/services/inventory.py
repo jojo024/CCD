@@ -131,6 +131,8 @@ def load_from_db() -> None:
                     "colour": cam.colour,
                     "maintenance": cam.maintenance,
                     "auth_token": cam.auth_token,
+                    "username": cam.username,
+                    "password": cam.password,
                     # Preserved cached fields (empty until status service fills them)
                     "model": cam.model,
                     "title": cam.title,

@@ -2,77 +2,91 @@
 
 ---
 
-## [Unreleased — v1.3.0 in progress]
+## [Unreleased — v1.6.0]
 
 ### Added
-- **Item 8** — `update_camera_frequency()` now fans out all frequency-switch commands in parallel with `asyncio.gather()`. Previously sequential (50 cameras × 5 s = 250 s); now completes in ~5 s regardless of fleet size.
-- **GET /api/me** — public endpoint returning `{"user":"<username>"}` or `{"user":null}`; used by the new shared nav widget to display the logged-in user on every page.
-- **`static/nav.js`** — shared script included on all pages. Calls `/api/me` and renders a username + Logout button when authenticated, or a Login link when not. Replaces the old `prompt()`-based `showLogin()` in `index.html`.
+- **Startup model/version fetch** (`main.py`): `update_models()` now runs as a background task immediately after `load_from_db()` in the server lifespan. Model name, codec/framerate (BMD), and firmware strings (Panasonic/Sony) are populated before the first user visits any page. Previously, model info was only fetched when someone first loaded the dashboard — every other page and first-load had blank subtitles.
+
+### Changed
+- **Monitoring — Current camera status table** (`static/monitoring.html`): "Most used cameras — by PGM tally time" replaced with a real-time "Current camera status" table. Sorted online-first then by latency ascending; shows camera number, IP, location, online/offline status, latency, and model/version. Populates immediately on page load with no event history or tally integration required. The previous table was always empty without TSL UMD configured.
+- **BMD control panel auto-select** (`static/bmd.html`): First camera in the sidebar is auto-selected when the page loads. The control panel renders immediately without requiring the user to click a camera. Previously the page showed "Select a camera from the list" indefinitely.
+
+---
+
+## [v1.5.0] — 2026-06-14
+
+### Added
+- **Per-camera credentials** (`app/db_models.py`, `app/db.py`, `app/services/inventory.py`): `auth_token`, `username`, and `password` fields added to the `Camera` SQLModel table. `_migrate()` in `app/db.py` adds these columns to existing databases automatically via `ALTER TABLE` — no manual migration needed.
+- **Type-aware auth editor in Settings** (`static/edit.html`): Auth column in the inventory editor (`/edit_csv`) shows a Bearer token field for BMD cameras, or username + password fields for Panasonic/Sony cameras. The displayed fields switch dynamically when the camera type selector changes in an edit or add row.
+- **Sony per-camera Digest credentials** (`app/cameras/sony.py`): `SonyDriver.get_info()` and `sync_time()` look up `username`/`password` from `location_map` via `_get_credentials(ip)`, falling back to empty string (unauthenticated) if not set. Previously Sony cameras could only operate without auth.
+
+### Changed
+- **Nav bar rename — Panasonic PTZ / Settings** (all 10 HTML pages): `<a href="/camera_settings">` renamed from "Settings" to "Panasonic PTZ". `<a href="/edit_csv">` renamed from "Edit CSV"/"Inventory" to "Settings". `<title>` of `edit.html` updated to "CCD — Settings". The old "Settings" label was misleading because that page is Panasonic-specific (format, time sync, scenes).
+- **Routing tally overlay removed from dashboard** (`static/index.html`): `fetchTally()`, `applyTally()`, `_tallyData`, the 3-second polling setInterval, and `.tally-pgm` / `.tally-pvw` / `.tally-pip` CSS rules removed. The polling ran every 3 seconds against `/api/routing/tally` even when no routing protocol is configured. The Routing nav link also removed from all pages. Backend routing stack (SW-P08, Ember+, TSL UMD) remains fully implemented — see Future items for re-activation instructions.
+
+### Notes
+- **BMD without auth**: BMD REST API already worked without bearer token — `_auth_headers(ip)` returns `{}` when no token is set, and cameras with access control disabled respond 200 to all requests. No code change was needed; this is existing behaviour surfaced in testing.
+
+---
+
+## [v1.4.0] — 2026-06-14
+
+### Fixed
+- **BMD/Sony camera icons missing** (`static/index.html`): Dashboard was building icon path as `/static/${cam.model}.png`. BMD cameras return `"Blackmagic Studio Camera"` from `get_info()` and Sony returns `"ILME-FR7"` — neither had a matching PNG. Added `_typeIcon` map `{ blackmagic: 'BMD-MICRO-4K-G2', sony: 'FR7' }` so non-Panasonic types resolve the icon from camera type rather than the model string.
+- **Status dots gray after page load** (`static/index.html`): Race condition between the WebSocket first-message snapshot and DOM construction — if the WS message arrived before `loadLocations()` built the camera rows, `querySelectorAll("[data-key]")` found nothing and dots stayed unstyled. Fixed by calling `fetch('/camera_status')` immediately after `loadLocations()` resolves and stamping colours synchronously. Deterministic post-render apply, no timing dependency.
+- **Fleet count fluctuating on delta WS messages** (`static/index.html`): `updateCameraStatus(data)` was using `Object.keys(data).length` as `total`. Delta broadcasts carry only 1–2 changed cameras, so `total` jumped to 1 after the first poll cycle. Fixed: `fleetTotal` is set once inside `loadLocations()`; `clientStatusCache` accumulates all WS updates so online count is always derived from the full fleet.
+- **Monitoring/Snapshots/BMD/Discovery blank on page load** (`static/monitoring.html`, `static/snapshots.html`, `static/bmd.html`, `static/discovery.html`): Init functions (`loadAll`, `loadCameraList`, etc.) were called at the bottom of the inline `<script>` block, before `<script src="/static/nav.js">` had executed. `authedFetch` was `undefined`, causing TypeErrors that left all "Loading…" placeholders in place. Wrapped all init calls in `window.addEventListener('DOMContentLoaded', …)` — fires after all classic scripts (including nav.js) have executed.
+
+### Added
+- **BMD version string on dashboard** (`app/cameras/blackmagic.py`): `BlackmagicDriver.get_info()` now returns `version=fmt` where `fmt` is the codec + framerate string (e.g. `"BRAW 25fps"`, `"H.264 30fps"`). Displayed as a subtitle below the camera number on each BMD card. BMD REST API v1 does not expose firmware version — codec+framerate is the most useful runtime info available from `/system` and `/video`.
+
+---
+
+## [v1.3.0] — 2026-06-14
+
+### Added
+- **`GET /api/me`** — public endpoint returning `{"user":"<username>"}` or `{"user":null}`; used by the new shared nav widget to display the logged-in user on every page.
+- **`static/nav.js`** — shared script included on all pages. Calls `/api/me` and renders a username + Logout button when authenticated, or a Login link when not. Defines `window.authedFetch` — a `fetch` wrapper that redirects to `/login?next=<path>` on HTTP 401. Replaces the old `prompt()`-based login flow in `index.html`.
 - **`static/login.html`** — dedicated login page served at `GET /login`; redirects to `?next=` path after successful login.
-- **`python-dotenv`** — added to `requirements.txt`; `load_dotenv()` called at the top of `main.py` so `.env` values (including `DEV_MODE`, `ADMIN_PASSWORD`, `SECRET_KEY`) are loaded before the lifespan credential check runs.
+- **`python-dotenv`** — added to `requirements.txt`; `load_dotenv()` called at the top of `main.py` so `.env` values are loaded before the credential check in the lifespan.
+- **`update_camera_frequency()` parallel** (`app/routes/system.py`) — replaced sequential `for` loop with `asyncio.gather()`. 50 cameras: 250 s → ~5 s.
+- **UTF-8 console logging** (`app/log.py`) — `sys.stderr.buffer` wrapped in a UTF-8 `TextIOWrapper` at import time; `RotatingFileHandler` uses `encoding='utf-8'`. Fixes `UnicodeEncodeError` on Windows cp1252 consoles for startup banner box-drawing characters.
+
+### Added — BMD Camera Control
+Inspired by [BM-Camera-Control-WebUI](https://github.com/DylanSpeiser/BM-Camera-Control-WebUI) by Dylan Speiser. That project documents the Blackmagic REST API surface, normalised lens ranges, BCD timecode decoding, and the per-property GET/PUT pattern. CCD proxies all requests through the backend so browsers talk to CCD, not directly to cameras.
+
+- **`GET /api/bmd/{ip}/state`** — fetches all ~20 BMD properties concurrently with `asyncio.gather`; returns lens, video, color correction, transport, presets, timecode (BCD-decoded to HH:MM:SS:FF), drive remaining (formatted).
+- **Lens** — `GET/PUT /api/bmd/{ip}/lens/focus|iris|zoom` (normalised 0–1); `POST .../lens/focus/auto` triggers autofocus.
+- **Video/Exposure** — white balance (Kelvin + auto trigger), WB tint, gain (dB), ISO, shutter (speed denominator or angle × 100), ND filter stop, auto exposure mode/type.
+- **Color Correction** — `GET/PUT` for lift, gamma, gain, offset (luma + R/G/B per wheel); contrast (pivot + adjust); color (hue + saturation); luma contribution.
+- **Transport** — `POST .../transport/play|stop`; `GET .../transport/timecode`; `PUT .../record`.
+- **Presets** — `GET .../presets` (list `.cset` files); `GET/PUT .../presets/active`.
+- **`static/bmd.html`** at `GET /bmd` — left sidebar with camera list (live recording/online dot, preset dropdown); transport card (pulsing record button, timecode, drive remaining, play/stop); lens card (focus/iris/zoom sliders, Auto Focus button); exposure card (WB presets + Kelvin slider + Auto WB, WB tint, gain buttons, ISO buttons, shutter input, ND buttons, AE mode selector); color correction card (LRGB inputs per wheel + contrast/color/luma sliders + Reset All).
+- **`app/cameras/blackmagic.py`** — `get_full_state()`, `api_get()`, `api_put()` helpers; `_bcd_to_timecode()` BCD decoder; `_fmt_drive()` drive-remaining formatter.
+- **BMD nav link** added to all 10 pages.
 
 ### Fixed / Security
-- **Item 5** — Route authentication: `require_auth` FastAPI dependency applied at `include_router()` level for all sensitive routers. Unauthenticated browser requests redirect to `/login`, API callers receive `401 {"detail":"Not authenticated"}`.
-- **Item 4** — CORS: replaced `allow_origins=["*"]` with `ALLOWED_ORIGINS` env var (default: `http://localhost:5000`). Documented in `.env.example`.
-- **DB column migration** — `init_db()` now calls `_migrate()` after `create_all`. Checks `PRAGMA table_info` for each new column and issues `ALTER TABLE ADD COLUMN` only when missing. Fixes `no such column: camera.maintenance` on databases created before v1.2.0.
-- **WebSocket auth TypeError** — `require_auth` now accepts `HTTPConnection` (Starlette base class for both `Request` and `WebSocket`) instead of `Request`. Fixes `TypeError: require_auth() missing 1 required positional argument` on WebSocket upgrade requests.
+- **Route authentication** (`app/routes/auth.py`, `main.py`) — `require_auth` FastAPI dependency applied at `include_router()` level for all sensitive routers. Unauthenticated browser requests redirect to `/login`; API callers receive `401 {"detail":"Not authenticated"}`.
+- **CORS** (`main.py`) — replaced `allow_origins=["*"]` with `ALLOWED_ORIGINS` env var (default: `http://localhost:5000`). Documented in `.env.example`.
+- **DB column migration** — `init_db()` calls `_migrate()` after `create_all`. Checks `PRAGMA table_info` for each expected column and issues `ALTER TABLE ADD COLUMN` only when missing. Fixes `no such column: camera.maintenance` on databases created before v1.2.0.
+- **WebSocket auth TypeError** — `require_auth` now accepts `HTTPConnection` (Starlette base class shared by `Request` and `WebSocket`). Fixes `TypeError: require_auth() missing 1 required positional argument` on WebSocket upgrade requests.
+- **401 browser redirect** — exception handler in `main.py` redirects to `/login?next=<path>` for requests with `Accept: text/html`; returns JSON for API callers.
 
 ### Performance
-- **Item 7** — Status polling now runs in staggered batches of 15 cameras with 0.5 s between batches. Eliminates the 150-camera thundering herd that could cause queue spikes on managed switches and false offline readings.
-- **Item 3** — WebSocket parallel broadcast: `broadcast_log()` and `broadcast_status()` use `asyncio.gather()` — all dashboards receive updates simultaneously.
+- **Staggered status polling** (`app/services/status.py`) — cameras polled in batches of 15 with 0.5 s between batches. Eliminates the 150-camera simultaneous burst that caused switch queue spikes and false offline readings.
+- **WebSocket parallel broadcast** (`app/log.py`, `app/services/status.py`) — `broadcast_log()` and `broadcast_status()` replaced sequential `for` loops with `asyncio.gather()`. All connected dashboards updated simultaneously.
 
 ### Frontend
-- All 9 HTML pages updated: `<span id="currentUser">` added to every `nav-actions` block; `nav.js` included at page end.
-- `theme.js`: emoji moon/sun icons replaced with "Light" / "Dark" text labels.
-- `index.html`: removed inline `showLogin()` / `logout()` prompt dialogs; nav widget handles auth display.
-- `scene_settings.html`: sun/moon emoji scene icons replaced with "DAY" / "IR" text labels.
+- All 10 HTML pages updated with `<span id="currentUser">` in nav and `<script src="/static/nav.js">` at page end.
+- `theme.js`: emoji moon/sun icons replaced with "Light"/"Dark" text labels.
+- `index.html`: removed inline `showLogin()` / `logout()` prompt dialogs.
+- `scene_settings.html`: emoji scene icons replaced with "DAY"/"IR" text labels.
 
-### BMD Camera Control (new feature)
-Inspired by [BM-Camera-Control-WebUI](https://github.com/DylanSpeiser/BM-Camera-Control-WebUI) by Dylan Speiser.
-That project documents the full Blackmagic REST API surface (v1 firmware 8.6+) and demonstrated
-WebSocket-based real-time property subscriptions, normalised lens ranges, BCD timecode decoding,
-and a per-property GET/PUT pattern for every camera parameter. CCD adapts this as a server-side
-proxy so the browser talks to CCD rather than directly to cameras on the production LAN.
-
-- **`GET /api/bmd/{ip}/state`** — fetches all 20 BMD properties concurrently via `asyncio.gather`
-  (~2 s for a full panel refresh); returns lens, video, color correction, transport, presets,
-  timecode (decoded to HH:MM:SS:FF), drive remaining (formatted).
-- **Lens endpoints** — `GET/PUT /api/bmd/{ip}/lens/focus|iris|zoom` (normalised 0-1);
-  `POST .../lens/focus/auto` triggers autofocus.
-- **Video/Exposure endpoints** — white balance + auto WB trigger, WB tint, gain (dB), ISO,
-  shutter (speed or angle mode), ND filter stop, auto exposure mode/type.
-- **Color Correction endpoints** — `GET/PUT` for lift, gamma, gain, offset (all 4-channel
-  luma/red/green/blue); contrast (pivot + adjust); color (hue + saturation); luma contribution.
-- **Transport endpoints** — `POST .../transport/play|stop`; `GET .../transport/timecode`.
-- **Presets** — `GET .../presets` (list .cset files); `GET/PUT .../presets/active`.
-- **`static/bmd.html`** at `GET /bmd` — full camera control panel:
-  - Left panel: BMD cameras from inventory with live recording/online indicator dots;
-    preset dropdown.
-  - Transport section: pulsing record button, HH:MM:SS:FF timecode, drive remaining,
-    play/stop buttons.
-  - Lens section: focus, iris (with f-stop label), zoom (with focal length label) sliders;
-    Auto Focus button.
-  - Exposure section: WB preset buttons (3200–7500 K) + Kelvin slider + Auto WB; WB tint
-    slider; gain dB buttons; ISO buttons; shutter input; ND filter buttons; auto exposure
-    mode selector.
-  - Color correction section: lift/gamma/gain/offset per LRGB channel numeric inputs;
-    contrast pivot + adjust sliders; color hue + saturation sliders; luma contribution
-    slider; Reset All button (restores neutral values).
-  - State polls every 3 s via `/api/bmd/{ip}/state`; uses `authedFetch` for 401 redirect.
-- **`app/cameras/blackmagic.py`** — `get_full_state()`, `api_get()`, `api_put()` helpers;
-  `_bcd_to_timecode()` BCD decoder; `_fmt_drive()` drive-remaining formatter.
-- **`authedFetch` in `nav.js`** — 401-detecting fetch wrapper used by monitoring, snapshots,
-  discovery, and BMD pages; redirects to `/login?next=<path>` on auth failure.
-- **BMD nav link** added to all 10 pages.
-- **UTF-8 console logging** — `app/log.py` now wraps `sys.stderr.buffer` in a UTF-8
-  `TextIOWrapper` at import time so startup banners with box-drawing characters render
-  correctly on Windows cp1252 consoles.
-
-### Pending for v1.3.0
-- Item 2 — aiohttp connection pooling (1 h)
-- Item 9 — Parallelise `apply_camera_format` phased gather (45 min)
-- Item 6 — Unified `CameraState` dataclass (2.5 h)
-- Item 1 — Async SQLAlchemy / aiosqlite (4 h)
+### Not included (deferred)
+- aiohttp connection pooling — deferred; `status.py` still creates per-request sessions.
+- Parallel `apply_camera_format` (phased gather) — deferred; still sequential per-camera.
+- Unified `CameraState` dataclass — deferred; four separate dicts remain in `app/state.py`.
+- Async SQLAlchemy / aiosqlite — deferred; synchronous sessions remain.
 
 ---
 

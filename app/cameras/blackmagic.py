@@ -82,7 +82,9 @@ class BlackmagicDriver(CameraDriver):
                     timeout=aiohttp.ClientTimeout(total=1),
                 ) as r:
                     latency = int((time.perf_counter() - start) * 1000)
-                    return r.status == 200, latency
+                    # Any HTTP response (including 401 when no token is configured)
+                    # means the camera's web server is up — treat as online.
+                    return r.status < 500, latency
         except Exception:
             return False, None
 
@@ -161,7 +163,9 @@ class BlackmagicDriver(CameraDriver):
         except Exception as e:
             logger.warning(f"BlackmagicDriver.get_info({ip}): {e}")
 
-        return CameraInfo(model=model, fmt=fmt)
+        # BMD REST API v1 does not expose firmware version; surface codec+framerate
+        # as the version string so the dashboard has something useful to display.
+        return CameraInfo(model=model, version=fmt, fmt=fmt)
 
     # --------------------------------------------------------- get_snapshot
 

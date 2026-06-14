@@ -31,7 +31,9 @@ class CameraPayload(BaseModel):
     colour: str = ""
     active: bool = True
     maintenance: bool = False
-    auth_token: str = ""
+    auth_token: str = ""   # BMD Bearer token — set on camera web UI under Device Access
+    username: str = ""     # HTTP Digest username (Sony FR7, Panasonic admin ops)
+    password: str = ""     # HTTP Digest password
     lrc_destination_id: int | None = None
     lrc_source_id: int | None = None
 
@@ -47,6 +49,7 @@ def list_cameras():
                 "id": c.id, "ip": c.ip, "number": c.number, "name": c.name,
                 "location": c.location, "camera_type": c.camera_type,
                 "model_hint": c.model_hint, "colour": c.colour, "active": c.active,
+                "auth_token": c.auth_token, "username": c.username, "password": c.password,
                 "lrc_destination_id": c.lrc_destination_id,
                 "lrc_source_id": c.lrc_source_id,
                 "model": c.model, "title": c.title, "version": c.version, "fmt": c.fmt,

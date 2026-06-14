@@ -15,12 +15,9 @@
   <link rel="stylesheet" href="/static/css/app.css"/>
   <style>
     /* Item 4: Tally overlays */
-    .cam-row.tally-pgm { border-left:3px solid #ef4444 !important; background:rgba(239,68,68,.06) !important; }
-    .cam-row.tally-pvw { border-left:3px solid #22c55e !important; background:rgba(34,197,94,.05) !important; }
+
     .cam-row.cam-maintenance { opacity:0.55; }
-    .tally-pip { display:inline-block; padding:1px 5px; border-radius:3px; font-size:0.65rem; font-weight:800; margin-left:4px; vertical-align:middle; }
-    .tally-pip.pgm { background:#ef4444; color:#fff; }
-    .tally-pip.pvw { background:#22c55e; color:#000; }
+
     .maintenance-badge { display:inline-block; font-size:0.65rem; color:var(--text-muted); margin-left:4px; vertical-align:middle; }
   </style>
   <script type="module">
@@ -41,11 +38,10 @@
     <a href="/" class="nav-link active">Dashboard</a>
     <a href="/heatmap" class="nav-link">Heatmap</a>
     <a href="/snapshots" class="nav-link">Snapshots</a>
-    <a href="/camera_settings" class="nav-link">Settings</a>
-    <a href="/edit_csv" class="nav-link">Edit CSV</a>
+    <a href="/camera_settings" class="nav-link">Panasonic PTZ</a>
+    <a href="/edit_csv" class="nav-link">Settings</a>
     <a href="/static/scene_settings.html" class="nav-link">Scenes</a>
     <a href="/discovery" class="nav-link">Discovery</a>
-    <a href="/routing" class="nav-link">Routing</a>
     <a href="/monitoring" class="nav-link">Monitoring</a>
     <a href="/bmd" class="nav-link">BMD</a>
   </div>
@@ -125,6 +121,8 @@
 <script>
   let username = '';
   let password = '';
+  let fleetTotal = 0;
+  let clientStatusCache = {};
 
 
   async function clearLog() {
@@ -139,23 +137,33 @@
   }
 
   function updateCameraStatus(data) {
-    let online = 0, total = 0;
+    // Merge incoming data into persistent cache so delta WS messages don't
+    // cause the total count to fluctuate (delta only contains changed cameras).
+    Object.assign(clientStatusCache, data);
+
     for (const ip in data) {
-      total++;
-      if (data[ip].status === 'online') online++;
-      updateRowStatus(ip, data[ip].status, data[ip].latency);
-      const ms = Number(data[ip].latency ?? Infinity);
-      const cls = data[ip].status !== 'online' ? 'bg-red-500'
-        : ms < 20  ? 'bg-green-500'
-        : ms < 50  ? 'bg-yellow-200'
-        : ms < 100 ? 'bg-yellow-400'
-        : ms < 200 ? 'bg-orange-400'
-        : 'bg-red-500';
+      const st = data[ip];
+      updateRowStatus(ip, st.status, st.latency);
+      const ms = Number(st.latency ?? Infinity);
+      // Use CSS custom properties from tokens.css — Tailwind utility classes are not loaded.
+      const color = st.status !== 'online' ? 'var(--danger)'
+        : ms < 20  ? 'var(--lat-5)'
+        : ms < 50  ? 'var(--lat-4)'
+        : ms < 100 ? 'var(--lat-3)'
+        : ms < 200 ? 'var(--lat-2)'
+        : 'var(--danger)';
       document.querySelectorAll(`[data-key='${ip}']`).forEach(dot => {
-        dot.className = 'status-dot ' + cls;
-        dot.title = data[ip].status === 'online' ? `Online (${data[ip].latency}ms)` : 'Offline';
+        dot.style.background = color;
+        dot.title = st.status === 'online' ? `Online (${st.latency}ms)` : 'Offline';
       });
     }
+
+    // Count from full cache; use fleetTotal so WS deltas don't change the Total chip.
+    let online = 0;
+    for (const ip in clientStatusCache) {
+      if (clientStatusCache[ip].status === 'online') online++;
+    }
+    const total = fleetTotal || Object.keys(clientStatusCache).length;
     renderStats(online, total - online, total);
   }
 
@@ -190,6 +198,7 @@
 
     let totalCams = 0;
     for (const l of sortedLocs) totalCams += (data[l] || []).length;
+    fleetTotal = totalCams;
     renderStats(0, totalCams, totalCams);
 
     for (const loc of sortedLocs) {
@@ -231,7 +240,11 @@
       if (!isExpanded) body.style.display = 'none';
 
       cams.forEach(cam => {
-        const iconFile = cam.model ? `/static/${cam.model}.png` : '/static/icon.png';
+        // For non-Panasonic types use a type-level icon since their model
+        // strings don't map 1:1 to the filenames we have in /static/.
+        const _typeIcon = { blackmagic: 'BMD-MICRO-4K-G2', sony: 'FR7' };
+        const _iconBase = _typeIcon[cam.camera_type] || cam.model || 'icon';
+        const iconFile = `/static/${_iconBase}.png`;
         const row = document.createElement('div');
         row.className = 'cam-row';
         row.dataset.ip = cam.url;
@@ -420,41 +433,6 @@
     applyFilter();
   }
 
-  // Item 4: Tally overlay
-  let _tallyData = {};
-  async function fetchTally() {
-    try {
-      const r = await fetch('/api/routing/tally');
-      if (r.ok) {
-        _tallyData = await r.json();
-        applyTally();
-      }
-    } catch(_) {}
-  }
-  function applyTally() {
-    document.querySelectorAll('.cam-row[data-ip]').forEach(row => {
-      const ip = row.dataset.ip;
-      const t  = _tallyData[ip] || {};
-      row.classList.toggle('tally-pgm', !!t.pgm);
-      row.classList.toggle('tally-pvw', !!t.pvw && !t.pgm);
-
-      // Pip badge in camera number cell
-      const numCell = row.querySelector('.cam-num');
-      if (numCell) {
-        let pip = numCell.querySelector('.tally-pip');
-        if (t.pgm || t.pvw) {
-          if (!pip) { pip = document.createElement('span'); pip.className = 'tally-pip'; numCell.appendChild(pip); }
-          pip.className = `tally-pip ${t.pgm ? 'pgm' : 'pvw'}`;
-          pip.textContent = t.pgm ? 'PGM' : 'PVW';
-        } else if (pip) {
-          pip.remove();
-        }
-      }
-    });
-  }
-  setInterval(fetchTally, 3000);
-  fetchTally();
-
   // Bulk selection
   function toggleSelectCam(ip, checkbox) {
     if (checkbox.checked) selectedIPs.add(ip);
@@ -507,7 +485,12 @@
   window.addEventListener('DOMContentLoaded', () => {
     document.body.classList.add('ready');
     setFilter(activeFilter);  // restore saved filter
-    fetch('/update_models').then(() => loadLocations());
+    fetch('/update_models')
+      .then(() => loadLocations())
+      .then(() => fetch('/camera_status'))
+      .then(r => r.json())
+      .then(d => updateCameraStatus(d))
+      .catch(() => {});
 
     // Status WebSocket (backup in case ws.js connectStatusWS fires before updateCameraStatus is defined)
     const ws = new WebSocket("ws://" + window.location.host + "/ws/status");

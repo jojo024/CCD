@@ -496,3 +496,231 @@ Keep `HTTPDigestAuth` and the existing `_get()` helper throughout. Do not switch
 | 9 | Parallelise apply_camera_format (phased) | 45 min | Pending |
 | 6 | Unified camera state dataclass | 2.5 h | Pending |
 | 1 | Async SQLAlchemy | 4 h | Pending |
+
+---
+
+## v1.4.0 — Multi-type Camera Dashboard Fixes
+
+Discovered while testing a 3-camera inventory (one Panasonic, one Sony FR7, one Blackmagic Studio Camera Micro).
+
+---
+
+### 1 — Camera icons missing for BMD and Sony
+
+**Problem:** `index.html` builds the icon path as `/static/${cam.model}.png`. For Panasonic cameras the model string returned by `get_info()` (e.g. `AW-UE70`) matches the PNG filenames in `static/`. For BMD, `get_info()` returns the hardcoded string `"Blackmagic Studio Camera"` which has no matching PNG, so the icon falls back to the generic `icon.png`. For Sony, the camera reports its model name as e.g. `ILME-FR7` which also has no matching PNG.
+
+**Files:** [static/index.html](../static/index.html), [app/cameras/blackmagic.py](../app/cameras/blackmagic.py)
+
+**Fix applied in v1.4.0:**
+- `index.html`: Added a `_typeIcon` map `{ blackmagic: 'BMD-MICRO-4K-G2', sony: 'FR7' }`. Non-Panasonic camera types use the type-level icon directly instead of deriving it from `cam.model`.
+- PNG files `BMD-MICRO-4K-G2.png` and `FR7.png` already existed in `static/`.
+
+**Future improvement:** If more BMD models are deployed (Pocket Cinema 6K etc.), add their PNG files and extend the type→icon map to be per-model when `cam.model` is reliable.
+
+---
+
+### 2 — Status dots always gray after page load
+
+**Problem:** `loadLocations()` creates camera row DOM elements (including status dots with `class="status-dot"` and no colour class). The WebSocket sends a full status snapshot immediately on connection, but if the snapshot arrives before `loadLocations()` has rendered the DOM, `querySelectorAll("[data-key='${ip}']")` finds nothing and the dots stay unstyled (gray). Additionally, `connectStatusWS` in `ws.js` fires at module-script time, which is earlier than `DOMContentLoaded`, creating a wider race window.
+
+**Files:** [static/index.html](../static/index.html)
+
+**Fix applied in v1.4.0:** After `loadLocations()` resolves, immediately fetch `/camera_status` and call `updateCameraStatus()` to stamp the correct colour on every dot. This is a deterministic post-render apply that eliminates the race with the WebSocket snapshot.
+
+---
+
+### 3 — Total camera count changes with WS delta broadcasts
+
+**Problem:** `updateCameraStatus(data)` counted `total = Object.keys(data).length`. When the WebSocket sends a full snapshot on connect, `total` = all cameras (correct). When the background loop broadcasts a delta (only cameras whose status changed), `data` may contain only 1 camera, so `total` becomes 1 and overwrites the stats row with wrong numbers.
+
+**Files:** [static/index.html](../static/index.html)
+
+**Fix applied in v1.4.0:**
+- Added `fleetTotal` (set once in `loadLocations()`) — the authoritative camera count.
+- Added `clientStatusCache` — a persistent JS object that merges every WS update so we always have the full fleet status on the client side.
+- `updateCameraStatus()` now merges incoming data into `clientStatusCache`, counts online from the full cache, and uses `fleetTotal` for the Total chip. Total never changes unless the page reloads.
+
+---
+
+### 4 — BMD/Sony version string not shown on dashboard
+
+**Problem:** The dashboard subtitle shows `${cam.model} · ${cam.version}`. For BMD cameras, `get_info()` returned an empty `version` string (BMD REST API v1 does not expose firmware version). For Sony, firmware version comes from `SoftVersion=` in `inquiry.cgi` and works when the camera is online.
+
+**Files:** [app/cameras/blackmagic.py](../app/cameras/blackmagic.py)
+
+**Fix applied in v1.4.0:** `BlackmagicDriver.get_info()` now returns `version=fmt` (codec + framerate string, e.g. `"BRAW 25fps"`). This surfaces the most useful runtime information available from the BMD API in place of the unavailable firmware version.
+
+**Known limitation:** Firmware/software version is not available from BMD REST API v1. If Blackmagic adds it in a future firmware update, update `get_info()` to parse it from `/system`.
+
+---
+
+### 5 — Monitoring, Snapshots, BMD, and Discovery pages show blank/loading
+
+**Problem:** All four pages (`monitoring.html`, `snapshots.html`, `bmd.html`, `discovery.html`) call their data-loading init functions directly at the bottom of the inline `<script>` block, immediately before `<script src="/static/nav.js"></script>`. Those init functions use `authedFetch()`, which is defined by `nav.js`. Because nav.js loads after the inline script, `window.authedFetch` is `undefined` when the init functions first execute. The async functions fail with TypeError and return rejected Promises, leaving all `"Loading…"` placeholders in place indefinitely. The `setInterval(loadAll, 30000)` in monitoring would eventually succeed (after 30 s), but snapshots, bmd, and discovery had no retry.
+
+**Files:** [static/monitoring.html](../static/monitoring.html), [static/snapshots.html](../static/snapshots.html), [static/bmd.html](../static/bmd.html), [static/discovery.html](../static/discovery.html)
+
+**Fix applied in v1.4.0:** Wrapped all init calls in `window.addEventListener('DOMContentLoaded', ...)`. `DOMContentLoaded` fires after all synchronous scripts (including nav.js) have executed, so `authedFetch` is guaranteed to be defined.
+
+---
+
+## v1.4.0 Priority table
+
+| # | Item | Effort | Status |
+|---|------|--------|--------|
+| 5 | Blank pages (DOMContentLoaded) | 10 min | Done |
+| 3 | Total count instability | 15 min | Done |
+| 2 | Status dots gray after load | 20 min | Done |
+| 1 | BMD/Sony icons missing | 15 min | Done |
+| 4 | BMD version string | 10 min | Done |
+
+---
+
+## v1.5.0 — Multi-type Camera Auth, Nav UX & Routing Tally Groundwork
+
+Implemented after live testing the v1.4.0 fixes with a 3-camera inventory (Panasonic, Sony FR7, Blackmagic Studio Camera Micro). Addresses credential management for non-Panasonic cameras, UX improvements to the navigation bar, and sets the groundwork for routing/tally (disabled for now).
+
+---
+
+### 1 — Per-camera credentials (BMD auth token + Sony/Panasonic Digest auth)
+
+**Problem:** All BMD cameras shared a single `BMD_API_TOKEN` env var, making per-device token management impossible. Sony FR7 cameras require HTTP Digest auth to respond with full info and to sync time; there was no way to store credentials per camera.
+
+**Files:** [app/db_models.py](../app/db_models.py), [app/db.py](../app/db.py), [app/services/inventory.py](../app/services/inventory.py), [app/routes/inventory.py](../app/routes/inventory.py), [app/cameras/sony.py](../app/cameras/sony.py), [static/edit.html](../static/edit.html)
+
+**Implementation:**
+- Added `auth_token: str = ""`, `username: str = ""`, `password: str = ""` to the `Camera` SQLModel table.
+- `_migrate()` in `app/db.py` adds the two new columns via `ALTER TABLE` on existing databases (no manual migration needed).
+- `load_from_db()` now includes `username` and `password` in each camera's `location_map` entry.
+- `SonyDriver.get_info()` and `sync_time()` look up per-camera credentials from `location_map` via `_get_credentials(ip)`, falling back to empty string (unauthenticated) if not set.
+- `BlackmagicDriver` already had `_auth_headers(ip)` that checks `location_map` for per-camera `auth_token`, falling back to `BMD_API_TOKEN` env var.
+- The `Settings` page (`/edit_csv`) now shows an **Auth** column with input fields for `auth_token` (BMD Bearer token), `username`, and `password`. Changes are saved immediately via `PUT /api/cameras/{id}`.
+
+**BMD token setup (manual):**
+The Blackmagic REST API has no unauthenticated token-acquisition endpoint. Tokens must be created on the camera's web UI under **Device Access → Access Control**. Copy the token and paste it into the Auth field in CCD Settings. There is no way to retrieve the token dynamically from the camera.
+
+---
+
+### 2 — Nav bar rename: Settings → Panasonic PTZ, Inventory/Edit CSV → Settings
+
+**Problem:** The "Settings" nav link pointed to `/camera_settings`, a page that applies PTZ format, time sync, and scene backup — all Panasonic-specific operations. "Inventory" / "Edit CSV" pointed to `/edit_csv`, which configures all cameras (credentials, IP, type, etc.). The naming was misleading, especially now that BMD and Sony have their own control pages.
+
+**Files:** All 10 HTML pages in [static/](../static/)
+
+**Changes:**
+- `<a href="/camera_settings">` link renamed from **Settings** → **Panasonic PTZ** on all pages. The `active` class follows the link on `settings.html`.
+- `<a href="/edit_csv">` link renamed from **Edit CSV** / **Inventory** → **Settings** on all pages. The `active` class follows the link on `edit.html`.
+- The `<title>` of `edit.html` updated from "CCD — Edit CSV" to "CCD — Settings".
+
+---
+
+### 3 — Remove routing tally overlay from main dashboard
+
+**Problem:** The `/api/routing/tally` polling was running every 3 seconds on the main dashboard even with no routing protocol configured. With routing intentionally disabled for the current deployment, the fetch calls were unnecessary noise (though harmless — the endpoint 404s gracefully).
+
+**Files:** [static/index.html](../static/index.html)
+
+**Changes:**
+- Removed `fetchTally()` and `applyTally()` functions.
+- Removed `_tallyData` variable.
+- Removed `setInterval(fetchTally, 3000)` and initial `fetchTally()` call.
+- Removed `.tally-pgm`, `.tally-pvw`, and `.tally-pip` CSS rules.
+- Removed **Routing** link from nav bar on all pages.
+
+**Note:** Routing protocol support (SW-P08, Ember+, TSL UMD) remains fully implemented in the backend. The routing page is still accessible at `/routing` directly. Tally overlay is planned for v1.6.0 once routing is configured in the target environment.
+
+---
+
+### 4 — BMD control panel (completed in earlier session)
+
+**Reference:** [DylanSpeiser/BM-Camera-Control-WebUI](https://github.com/DylanSpeiser/BM-Camera-Control-WebUI) — inspired the REST API surface mapping and BCD timecode decoding used in `blackmagic.py`.
+
+**Files:** [static/bmd.html](../static/bmd.html), [app/routes/bmd.py](../app/routes/bmd.py), [app/cameras/blackmagic.py](../app/cameras/blackmagic.py)
+
+**Capabilities:**
+- Camera selector panel (left sidebar) showing online/recording status dot per camera.
+- **Lens:** Focus slider + Auto Focus button, Iris slider + Auto Iris, Zoom slider.
+- **Exposure:** White Balance (Kelvin) + AWB button, Gain (dB), ISO, Shutter (speed denominator), ND Filter, Auto Exposure mode selector.
+- **Color Correction:** Lift/Gamma/Gain/Offset (LUMA + R/G/B per row), Contrast (pivot + adjust), Color (Hue + Saturation). All values load from camera state; each row has a Reset button.
+- **Transport:** Record/Stop toggle with live red indicator, timecode display (BCD-decoded), preset list with load button.
+- Full state fetch via `GET /api/bmd/{ip}/state` — fetches ~20 properties concurrently.
+- All controls proxy through CCD backend to camera REST API at `http://{ip}/control/api/v1/`.
+
+**Authentication:** Bearer token per camera (stored as `auth_token` in DB — see item 1 above). Falls back to `BMD_API_TOKEN` env var.
+
+**Firmware requirement:** Blackmagic Studio Camera Micro: from launch firmware. Pocket Cinema Camera: 8.6+.
+
+---
+
+## v1.5.0 Priority table
+
+| # | Item | Effort | Status |
+|---|------|--------|--------|
+| 1 | Per-camera credentials | 2 h | Done |
+| 2 | Nav rename (Panasonic PTZ / Settings) | 30 min | Done |
+| 3 | Remove tally overlay from dashboard | 15 min | Done |
+| 4 | BMD control panel (reference) | — | Done in v1.3.0 |
+
+---
+
+## v1.6.0 — Monitoring UX & Startup Improvements
+
+Implemented after live multi-camera testing revealed that the monitoring page was empty without TSL tally configured, the BMD control panel required a manual camera click before anything appeared, and model/version info was blank on every page except the dashboard.
+
+---
+
+### 1 — Real-time camera status on monitoring page
+
+**Problem:** The "Most used cameras — by PGM tally time" card on `monitoring.html` requires `CameraEvent(event_type="tally_pgm_on|off")` records, which only exist when TSL UMD tally is active. Without routing configured the card showed "No tally data recorded yet." indefinitely, making the left half of the monitoring grid look broken.
+
+**Files:** [static/monitoring.html](../static/monitoring.html)
+
+**Fix:** Replaced the tally-dependent card with a "Current camera status" table. Uses `GET /locations` + `GET /camera_status` — both are always populated by the 10s polling loop. Shows every camera sorted online-first then by latency ascending, with status, latency (ms), and model/version. Has data from the moment the page loads; no event history or external triggers required.
+
+**Note:** The `/api/monitoring/most-used` endpoint and its underlying logic are preserved in the backend for when TSL tally is activated in a future version.
+
+---
+
+### 2 — BMD control panel auto-select
+
+**Problem:** `bmd.html` displayed "Select a camera from the list" in the control panel area on load. Users had to discover and click a camera in the left sidebar before any controls appeared. On a deployment with a single BMD camera, this was not obvious.
+
+**Files:** [static/bmd.html](../static/bmd.html)
+
+**Fix:** After `loadCameraList()` builds the sidebar, the first camera is immediately passed to `selectCamera()`. The state fetch and panel render happen automatically — the control panel is visible and populated by the time the page finishes loading.
+
+---
+
+### 3 — Model/version info populated at startup
+
+**Problem:** `update_models()` (which fetches model and version from all cameras via their respective drivers) was only called when the dashboard page loaded. All other pages — monitoring, BMD, snapshots — showed blank/null model and version until someone visited the dashboard first. On a cold server start, even the dashboard showed no version info until the fetch completed after page load.
+
+**Files:** [main.py](../main.py)
+
+**Fix:** Added `asyncio.create_task(update_models())` in the lifespan, immediately after `load_from_db()`. The task runs concurrently with the rest of startup. By the time a user loads any page, model and version are already populated in `state.location_map`.
+
+---
+
+## v1.6.0 Priority table
+
+| # | Item | Effort | Status |
+|---|------|--------|--------|
+| 1 | Monitoring real-time status table | 30 min | Done |
+| 2 | BMD auto-select first camera | 5 min | Done |
+| 3 | Startup update_models | 5 min | Done |
+
+> **Status:** All items implemented. Commit pending.
+
+---
+
+## Future items (unversioned)
+
+- **Routing tally overlay on dashboard:** Re-add `fetchTally()` and `applyTally()` to `index.html` once routing is configured in the target environment. The `.tally-pgm` / `.tally-pvw` / `.tally-pip` CSS and `GET /api/routing/tally` backend endpoint are already implemented. The frontend polling was removed in v1.5.0 because routing is not yet active. Restore the Routing nav link and tally polling in the same commit.
+- **Monitoring "Most used by PGM tally time":** The `/api/monitoring/most-used` backend endpoint is fully implemented and preserved. When tally is active, restore the left card in `monitoring.html` from the v1.5.0 state (or add it as a third card below the current status table).
+- **Routing protocol activation:** SW-P08 TCP client (`app/services/swp08.py`), Ember+ bridge (`bridge/emberplus_bridge.js`), and TSL UMD receiver (`app/services/tsl.py`) are all fully implemented and tested. To activate: set `swp08_enabled=true` + `swp08_host`, or `emberplus_enabled=true` + `emberplus_host`, or `tsl_enabled=true` via `PUT /api/routing/settings`. Run `npm install` in `bridge/` once for Ember+.
+- **Sony FR7 snapshot:** FR7 may expose an MJPEG preview; investigate `/image/snapshot.cgi` or similar. If available, set `hasSnapshot=true` in `snapshots.html` for Sony cameras.
+- **Sony control panel:** Equivalent to `bmd.html` for Sony FR7 — iris, focus, white balance via `command/inquiry.cgi` / `command/set.cgi`. Build on top of `SonyController` in `controllers/sony_controller.py` (if it exists) or create it.
+- **BMD firmware version:** If Blackmagic exposes firmware in a future REST API version, add it to `get_info()` in `blackmagic.py`.
+- **Per-model BMD icons:** Add icons for Pocket Cinema Camera 6K, Micro Studio Camera 4K G2, etc. as they are deployed. Extend the `_typeIcon` map in `index.html` or make it model-aware once `cam.model` is reliable for all BMD variants.
+- **Icon upload UI:** Allow uploading a custom icon PNG per camera type from the Settings inventory editor instead of requiring a static file drop.
+- **Heatmap multi-type colours:** Heatmap uses a single latency-colour scheme for all cameras. Add camera type badges or per-type background tinting.

@@ -92,11 +92,10 @@
     <a href="/" class="nav-link">Dashboard</a>
     <a href="/heatmap" class="nav-link">Heatmap</a>
     <a href="/snapshots" class="nav-link">Snapshots</a>
-    <a href="/camera_settings" class="nav-link">Settings</a>
-    <a href="/edit_csv" class="nav-link">Inventory</a>
+    <a href="/camera_settings" class="nav-link">Panasonic PTZ</a>
+    <a href="/edit_csv" class="nav-link">Settings</a>
     <a href="/static/scene_settings.html" class="nav-link">Scenes</a>
     <a href="/discovery" class="nav-link">Discovery</a>
-    <a href="/routing" class="nav-link">Routing</a>
     <a href="/monitoring" class="nav-link">Monitoring</a>
     <a href="/bmd" class="nav-link active">BMD</a>
   </div>
@@ -177,6 +176,10 @@ async function loadCameraList() {
       </span>
     </li>`;
   }).join('');
+
+  // Auto-select first camera so the panel shows immediately
+  const first = bmdCams[0];
+  selectCamera(first.url, first.number, first.location);
 }
 
 function selectCamera(ip, number, location) {
@@ -284,15 +287,12 @@ function renderPanel(ip, number, location) {
         <div class="ctrl-title">Lens
           <button class="ctrl-btn action" onclick="autoFocus()">Auto Focus</button>
         </div>
-        ${sliderRow('Focus', 'focus', focus.normalised, 0, 1, 0.01, v => put(ip,'lens/focus',{normalised:+v}), v => v.toFixed(2))}
-        ${sliderRow('Iris', 'iris', iris.normalised, 0, 1, 0.01,
-          v => put(ip,'lens/iris',{normalised:+v}),
-          v => iris.apertureStop ? `f/${iris.apertureStop.toFixed(1)}` : v.toFixed(2)
-        )}
-        ${sliderRow('Zoom', 'zoom', zoom.normalised, 0, 1, 0.01,
-          v => put(ip,'lens/zoom',{normalised:+v}),
-          v => zoom.focalLength ? `${zoom.focalLength}mm` : v.toFixed(2)
-        )}
+        ${sliderRow('Focus', 'lens/focus', 'normalised', focus.normalised, 0, 1, 0.01,
+          focus.normalised != null ? focus.normalised.toFixed(2) : '—')}
+        ${sliderRow('Iris', 'lens/iris', 'normalised', iris.normalised, 0, 1, 0.01,
+          iris.apertureStop != null ? 'f/'+iris.apertureStop.toFixed(1) : iris.normalised != null ? iris.normalised.toFixed(2) : '—')}
+        ${sliderRow('Zoom', 'lens/zoom', 'normalised', zoom.normalised, 0, 1, 0.01,
+          zoom.focalLength != null ? zoom.focalLength+'mm' : zoom.normalised != null ? zoom.normalised.toFixed(2) : '—')}
       </div>
 
       <!-- Exposure -->
@@ -416,15 +416,15 @@ function renderPanel(ip, number, location) {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-function sliderRow(label, id, value, min, max, step, onChange, fmt) {
-  const v = value ?? (min + max) / 2;
-  const display = fmt ? fmt(v) : v.toFixed(2);
+function sliderRow(label, path, bodyKey, value, min, max, step, displayStr) {
+  const v = value ?? ((parseFloat(min) + parseFloat(max)) / 2);
+  const decimals = step < 0.1 ? 2 : 0;
   return `<div class="ctrl-row">
     <span class="ctrl-label">${label}</span>
     <input type="range" class="ctrl-slider" min="${min}" max="${max}" step="${step}" value="${v}"
-      oninput="this.nextElementSibling.textContent='${label==='Focus'?'':label==='Iris'?'f/':label==='Zoom'?'':''}'+(${fmt ? '('+fmt.toString()+'(+this.value))' : 'this.value'})"
-      onchange="(${onChange.toString()})(+this.value)"/>
-    <span class="ctrl-value">${display}</span>
+      oninput="this.nextElementSibling.textContent=(+this.value).toFixed(${decimals})"
+      onchange="put(window._bmdIP,'${path}',{'${bodyKey}':+this.value})"/>
+    <span class="ctrl-value">${displayStr}</span>
   </div>`;
 }
 
@@ -504,7 +504,7 @@ async function resetCC(ip) {
 
 // ── Init ──────────────────────────────────────────────────────────────────────
 
-loadCameraList();
+window.addEventListener('DOMContentLoaded', () => { loadCameraList(); });
 </script>
 <script src="/static/nav.js"></script>
 </body>

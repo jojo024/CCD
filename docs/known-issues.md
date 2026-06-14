@@ -18,6 +18,40 @@ Updated as issues are discovered or resolved. Bugs fixed in the June 2026 rework
 
 ---
 
+## Resolved Active Issues (v1.6.0)
+
+| Date | Issue | Fix |
+|---|---|---|
+| 2026-06-14 | BMD page showed "Select a camera from the list" indefinitely — control panel only appeared after a manual click | Auto-select first camera at end of `loadCameraList()` in `bmd.html` |
+| 2026-06-14 | Model/version info blank on all pages until dashboard was loaded at least once | `asyncio.create_task(update_models())` added to lifespan after `load_from_db()` — model info fetched at startup |
+| 2026-06-14 | Monitoring "Most used cameras" always empty without TSL tally configured, making page look broken | Replaced with "Current camera status" table using `/locations` + `/camera_status` — always populated by camera polling loop |
+
+---
+
+## Resolved Active Issues (v1.5.0)
+
+| Date | Issue | Fix |
+|---|---|---|
+| 2026-06-14 | All BMD cameras shared a single `BMD_API_TOKEN` env var — no per-device token management | `auth_token` column added to `Camera` table; `_migrate()` adds it to existing DBs; Settings editor shows token field for BMD cameras |
+| 2026-06-14 | Sony FR7 cameras had no credential storage — could not use Digest auth for full info or time sync | `username` and `password` columns added to `Camera` table; `SonyDriver` looks up per-camera credentials from `location_map` |
+| 2026-06-14 | "Settings" nav link pointed to Panasonic PTZ page, "Edit CSV" pointed to camera inventory — naming misled users about scope | "Settings" → "Panasonic PTZ", "Edit CSV"/"Inventory" → "Settings" across all 10 HTML pages |
+| 2026-06-14 | Dashboard polled `/api/routing/tally` every 3 seconds even when no routing protocol was configured | `fetchTally()`, `applyTally()`, tally CSS rules, and Routing nav link removed from `index.html` and all nav menus |
+| 2026-06-14 | BMD lens/iris/zoom sliders did not work — `onChange` closure serialised with `.toString()` left `ip` undefined in inline handlers | `sliderRow()` signature changed to take explicit `path` and `bodyKey` string params; handlers use `window._bmdIP` instead of closure variable |
+
+---
+
+## Resolved Active Issues (v1.4.0)
+
+| Date | Issue | Fix |
+|---|---|---|
+| 2026-06-14 | BMD camera cards showed broken/missing icon — `get_info()` returns `"Blackmagic Studio Camera"` which has no matching PNG | Added `_typeIcon` map `{ blackmagic: 'BMD-MICRO-4K-G2', sony: 'FR7' }` to `index.html`; icon resolved from camera type, not model string |
+| 2026-06-14 | Status dots stayed gray on page load — WebSocket first message arrived before `loadLocations()` built the DOM | Fetch `/camera_status` immediately after `loadLocations()` resolves and apply colours synchronously; eliminates the race |
+| 2026-06-14 | Fleet count chips showed wrong totals on delta WS broadcasts (1-camera deltas set total=1) | `fleetTotal` set once in `loadLocations()`; `clientStatusCache` accumulates all WS deltas; online count derived from full cache |
+| 2026-06-14 | Monitoring/Snapshots/BMD/Discovery pages stuck on "Loading…" — init functions called before `nav.js` loaded so `authedFetch` was undefined | Wrapped all init calls in `window.addEventListener('DOMContentLoaded', …)` — fires after nav.js executes |
+| 2026-06-14 | BMD dashboard subtitle blank — `BlackmagicDriver.get_info()` returned empty `version` string | `version` now returns codec + framerate string (e.g. `"BRAW 25fps"`) from `/system` and `/video` endpoints |
+
+---
+
 ## Resolved Active Issues (v1.3.0)
 
 | Date | Issue | Fix |

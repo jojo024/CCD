@@ -23,6 +23,16 @@ from app.cameras.base import CameraDriver, CameraInfo
 from app.log import logger
 
 
+def _get_credentials(ip: str) -> tuple[str, str]:
+    """Return (username, password) stored for this camera IP, or ('', '')."""
+    import app.state as _state
+    for cams in _state.location_map.values():
+        for cam in cams:
+            if cam.get("url") == ip:
+                return cam.get("username", ""), cam.get("password", "")
+    return "", ""
+
+
 class SonyDriver(CameraDriver):
 
     # ------------------------------------------------------------------ ping
@@ -36,7 +46,9 @@ class SonyDriver(CameraDriver):
                     timeout=aiohttp.ClientTimeout(total=1),
                 ) as r:
                     latency = int((time.perf_counter() - start) * 1000)
-                    return r.status == 200, latency
+                    # Any HTTP response (including 401 for Digest-auth endpoints)
+                    # means the camera's web server is up — treat as online.
+                    return r.status < 500, latency
         except Exception:
             return False, None
 
@@ -74,36 +86,43 @@ class SonyDriver(CameraDriver):
     async def get_info(self, ip: str) -> CameraInfo:
         """
         Sony FR7 uses the same inquiry.cgi pattern as Panasonic UE-series.
+        HTTP Digest auth is used when username/password are stored for this camera.
+        Falls back to unauthenticated (may return 401 on auth-protected units).
         """
         model, title, version = "", "", ""
+        user, pwd = _get_credentials(ip)
+        auth = HTTPDigestAuth(user, pwd) if user else None
+
+        def _parse(text: str) -> dict:
+            result = {}
+            for line in text.splitlines():
+                if "=" in line:
+                    k, _, v = line.partition("=")
+                    result[k.strip()] = v.strip()
+            return result
+
         try:
-            async with aiohttp.ClientSession() as session:
+            for endpoint, keys in [
+                ("/command/inquiry.cgi?inq=system",  ["ModelName", "SoftVersion"]),
+                ("/command/inquiry.cgi?inq=network", ["CameraName"]),
+            ]:
                 try:
-                    async with session.get(
-                        f"http://{ip}/command/inquiry.cgi?inq=system",
-                        timeout=aiohttp.ClientTimeout(total=1),
-                    ) as r:
-                        if r.status == 200:
-                            for line in (await r.text()).splitlines():
-                                if "ModelName=" in line:
-                                    model = line.split("ModelName=")[1].strip()
-                                elif "SoftVersion=" in line:
-                                    version = line.split("SoftVersion=")[1].strip()
+                    r = await asyncio.to_thread(
+                        requests.get,
+                        f"http://{ip}{endpoint}",
+                        auth=auth,
+                        timeout=2,
+                    )
+                    if r.status_code == 200:
+                        parsed = _parse(r.text)
+                        if "ModelName" in keys and "ModelName" in parsed:
+                            model = parsed["ModelName"]
+                        if "SoftVersion" in keys and "SoftVersion" in parsed:
+                            version = parsed["SoftVersion"]
+                        if "CameraName" in keys and "CameraName" in parsed:
+                            title = parsed["CameraName"]
                 except Exception:
                     pass
-
-                try:
-                    async with session.get(
-                        f"http://{ip}/command/inquiry.cgi?inq=network",
-                        timeout=aiohttp.ClientTimeout(total=1),
-                    ) as r:
-                        if r.status == 200:
-                            for line in (await r.text()).splitlines():
-                                if "CameraName=" in line:
-                                    title = line.split("CameraName=")[1].strip()
-                except Exception:
-                    pass
-
         except Exception as e:
             logger.warning(f"SonyDriver.get_info({ip}): {e}")
 
@@ -117,24 +136,29 @@ class SonyDriver(CameraDriver):
 
     # ------------------------------------------------------------ sync_time
 
-    async def sync_time(self, ip: str, username: str, password: str) -> bool:
+    async def sync_time(self, ip: str, username: str = "", password: str = "") -> bool:
         """
         FR7 time sync: POST /command/datetime.cgi
         Payload: Time=YYMMDDHHmmSSd  (d = weekday, 1=Sun…7=Sat)
                  TimeZone=n          (n = (utc_offset_minutes // 30) + 24)
         """
+        # Use stored credentials if caller didn't provide any
+        if not username:
+            username, password = _get_credentials(ip)
+
         now = datetime.now().astimezone()
         offset_minutes = int(now.utcoffset().total_seconds() // 60)
         tz_code = (offset_minutes // 30) + 24
         weekday = (now.weekday() + 1) % 7 + 1
         time_str = now.strftime(f"%y%m%d%H%M%S{weekday}")
 
+        auth = HTTPDigestAuth(username, password) if username else None
         try:
             r = await asyncio.to_thread(
                 requests.post,
                 f"http://{ip}/command/datetime.cgi",
                 data={"Time": time_str, "TimeZone": tz_code},
-                auth=HTTPDigestAuth(username, password),
+                auth=auth,
                 timeout=3,
             )
             return r.status_code == 200

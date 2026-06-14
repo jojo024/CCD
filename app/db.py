@@ -28,6 +28,8 @@ def _migrate() -> None:
     migrations = [
         ("camera",       "maintenance", "ALTER TABLE camera ADD COLUMN maintenance BOOLEAN NOT NULL DEFAULT 0"),
         ("camera",       "auth_token",  "ALTER TABLE camera ADD COLUMN auth_token TEXT NOT NULL DEFAULT ''"),
+        ("camera",       "username",    "ALTER TABLE camera ADD COLUMN username TEXT NOT NULL DEFAULT ''"),
+        ("camera",       "password",    "ALTER TABLE camera ADD COLUMN password TEXT NOT NULL DEFAULT ''"),
         ("cameraevent",  "extra",       "ALTER TABLE cameraevent ADD COLUMN extra TEXT NOT NULL DEFAULT ''"),
     ]
     with engine.connect() as conn:

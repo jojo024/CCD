@@ -65,8 +65,12 @@ class Camera(SQLModel, table=True):
     # Item 5: maintenance mode — suppresses offline alerts and shows differently on dashboard
     maintenance: bool = False
 
-    # Item 8: per-camera auth token (used by BMD REST API; falls back to BMD_API_TOKEN env var)
+    # Per-camera credentials:
+    #   auth_token — Bearer token for BMD REST API (set on camera web UI under Device Access)
+    #   username / password — HTTP Digest auth for Sony FR7 and Panasonic admin operations
     auth_token: str = ""
+    username: str = ""
+    password: str = ""
 
     # Cached from live camera — updated by periodic_status_update
     model: str = ""

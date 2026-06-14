@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <title>CCD — Camera Inventory</title>
+  <title>CCD — Settings</title>
   <script>(function(){ if (localStorage.getItem('darkMode') === 'false') document.documentElement.classList.add('light'); })();</script>
   <link rel="stylesheet" href="/static/css/tokens.css"/>
   <link rel="stylesheet" href="/static/css/app.css"/>
@@ -54,11 +54,10 @@
     <a href="/" class="nav-link">Dashboard</a>
     <a href="/heatmap" class="nav-link">Heatmap</a>
     <a href="/snapshots" class="nav-link">Snapshots</a>
-    <a href="/camera_settings" class="nav-link">Settings</a>
-    <a href="/edit_csv" class="nav-link active">Inventory</a>
+    <a href="/camera_settings" class="nav-link">Panasonic PTZ</a>
+    <a href="/edit_csv" class="nav-link active">Settings</a>
     <a href="/static/scene_settings.html" class="nav-link">Scenes</a>
     <a href="/discovery" class="nav-link">Discovery</a>
-    <a href="/routing" class="nav-link">Routing</a>
     <a href="/monitoring" class="nav-link">Monitoring</a>
     <a href="/bmd" class="nav-link">BMD</a>
   </div>
@@ -97,6 +96,7 @@
           <th>Type</th>
           <th>Colour</th>
           <th>Active</th>
+          <th title="BMD bearer token / Sony+Panasonic credentials configured">Auth</th>
           <th style="width:110px;"></th>
         </tr>
       </thead>
@@ -156,6 +156,11 @@
         <td><span class="badge badge-type">${cam.camera_type}</span></td>
         <td style="color:var(--text-muted);font-size:0.8rem;">${cam.colour || '—'}</td>
         <td><span class="badge ${cam.active ? 'badge-active' : 'badge-inactive'}">${cam.active ? 'Active' : 'Inactive'}</span></td>
+        <td style="font-size:0.75rem;color:var(--text-muted);">
+          ${cam.auth_token ? '<span title="BMD bearer token set" style="color:var(--success);">&#x1F511;</span>' : ''}
+          ${cam.username   ? `<span title="Digest: ${cam.username}" style="color:var(--accent-2);">&#x1F464;</span>` : ''}
+          ${(!cam.auth_token && !cam.username) ? '—' : ''}
+        </td>
         <td>
           <button class="row-btn" onclick="startEdit(${cam.id})">Edit</button>
           <button class="row-btn danger" onclick="deleteCamera(${cam.id}, '${cam.ip}')">Delete</button>
@@ -178,7 +183,7 @@
       <td><input class="cell-input" value="${cam.ip}" id="e_ip"/></td>
       <td><input class="cell-input" value="${cam.location}" id="e_location"/></td>
       <td>
-        <select class="cell-select" id="e_type">
+        <select class="cell-select" id="e_type" onchange="updateAuthFields(this.value,'e_')">
           ${CAMERA_TYPES.map(t => `<option ${t === cam.camera_type ? 'selected' : ''}>${t}</option>`).join('')}
         </select>
       </td>
@@ -189,6 +194,7 @@
           <option value="false" ${!cam.active ? 'selected' : ''}>Inactive</option>
         </select>
       </td>
+      <td>${authCells('e_', cam.camera_type, cam.auth_token||'', cam.username||'', cam.password||'')}</td>
       <td>
         <button class="row-btn save" onclick="saveEdit(${id})">Save</button>
         <button class="row-btn" onclick="loadCameras()">Cancel</button>
@@ -208,6 +214,9 @@
       colour:      document.getElementById('e_colour').value.trim(),
       active:      document.getElementById('e_active').value === 'true',
       model_hint:  cameras.find(c => c.id === id)?.model_hint || '',
+      auth_token:  document.getElementById('e_auth_token').value.trim(),
+      username:    document.getElementById('e_username').value.trim(),
+      password:    document.getElementById('e_password').value,
     };
     if (!payload.ip || !payload.location) return toast('IP and Location are required', true);
     try {
@@ -234,6 +243,31 @@
     return nums.length ? String(Math.max(...nums) + 1) : '1';
   }
 
+  function updateAuthFields(type, prefix) {
+    const isBMD = type === 'blackmagic';
+    const authRow = document.getElementById(prefix + 'auth_row');
+    const credsRow = document.getElementById(prefix + 'creds_row');
+    if (authRow)  authRow.style.display  = isBMD ? '' : 'none';
+    if (credsRow) credsRow.style.display = isBMD ? 'none' : '';
+  }
+
+  function authCells(prefix, type, authToken, username, password) {
+    const isBMD = type === 'blackmagic';
+    return `<div style="display:flex;flex-direction:column;gap:3px;min-width:160px;">
+      <div id="${prefix}auth_row" style="${isBMD ? '' : 'display:none'}">
+        <input class="cell-input" id="${prefix}auth_token" value="${authToken}"
+          placeholder="bearer token (blank = no auth)"
+          style="font-size:0.72rem;" title="BMD bearer token — leave blank if access control is disabled on camera"/>
+      </div>
+      <div id="${prefix}creds_row" style="${isBMD ? 'display:none' : ''}">
+        <input class="cell-input" id="${prefix}username" value="${username}"
+          placeholder="username" style="font-size:0.72rem;margin-bottom:3px;" title="HTTP Digest username (Sony FR7 / Panasonic)"/>
+        <input class="cell-input" id="${prefix}password" value="${password}" type="password"
+          placeholder="password" style="font-size:0.72rem;" title="HTTP Digest password"/>
+      </div>
+    </div>`;
+  }
+
   function startAddRow() {
     document.getElementById('addRow')?.remove();
     const tr = document.createElement('tr');
@@ -245,7 +279,7 @@
       <td><input class="cell-input" placeholder="IP or hostname *" id="a_ip"/></td>
       <td><input class="cell-input" placeholder="Location *" id="a_location"/></td>
       <td>
-        <select class="cell-select" id="a_type">
+        <select class="cell-select" id="a_type" onchange="updateAuthFields(this.value,'a_')">
           ${CAMERA_TYPES.map(t => `<option>${t}</option>`).join('')}
         </select>
       </td>
@@ -256,6 +290,7 @@
           <option value="false">Inactive</option>
         </select>
       </td>
+      <td>${authCells('a_', 'panasonic', '', '', '')}</td>
       <td>
         <button class="row-btn save" onclick="saveNewCamera()">Add</button>
         <button class="row-btn" onclick="document.getElementById('addRow').remove()">✕</button>
@@ -278,6 +313,9 @@
       colour:      document.getElementById('a_colour').value.trim(),
       active:      document.getElementById('a_active').value === 'true',
       model_hint:  '',
+      auth_token:  document.getElementById('a_auth_token').value.trim(),
+      username:    document.getElementById('a_username').value.trim(),
+      password:    document.getElementById('a_password').value,
     };
     if (!payload.ip || !payload.location) return toast('IP and Location are required', true);
     try {
