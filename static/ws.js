@@ -18,7 +18,7 @@ function _resetStaleTimer() {
   _staleTimer = setTimeout(() => _setDotState('stale'), 15000);
 }
 
-// Brief expand-and-fade on each incoming status update — shows data is flowing.
+// Brief expand-and-glow on each incoming status update — shows data is flowing.
 function _flashDot() {
   const dot = document.querySelector('.nav-brand-dot');
   if (!dot) return;
@@ -28,8 +28,7 @@ function _flashDot() {
   setTimeout(() => dot.classList.remove('ws-data-flash'), 600);
 }
 
-export function connectStatusWS(callback) {
-  _setDotState('connecting');
+function _connect(callback) {
   const ws = new WebSocket(`ws://${location.host}/ws/status`);
 
   ws.onopen = () => {
@@ -55,11 +54,16 @@ export function connectStatusWS(callback) {
   ws.onclose = () => {
     clearTimeout(_staleTimer);
     _setDotState('disconnected');
-    setTimeout(() => connectStatusWS(callback), 2000);
+    // Stay red during all reconnect attempts — don't flicker back to amber
+    setTimeout(() => _connect(callback), 3000);
   };
 
-  ws.onerror = () => {
-    clearTimeout(_staleTimer);
-    _setDotState('disconnected');
-  };
+  // onerror always fires before onclose — onclose handles state and reconnect
+  ws.onerror = () => {};
+}
+
+export function connectStatusWS(callback) {
+  // Only show 'connecting' amber on initial page load, not during reconnects
+  _setDotState('connecting');
+  _connect(callback);
 }

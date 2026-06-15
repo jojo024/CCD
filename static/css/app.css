@@ -54,7 +54,7 @@ body {
 .nav-brand-dot.ws-disconnected {
   background: var(--danger);
   box-shadow: 0 0 6px var(--danger);
-  animation: pulse-dot-fast 0.8s ease-in-out infinite;
+  animation: none; /* solid red — no breathing when disconnected */
 }
 .nav-brand-dot.ws-connecting {
   background: var(--warning);
