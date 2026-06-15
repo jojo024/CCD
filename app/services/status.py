@@ -87,27 +87,26 @@ async def broadcast_status(status_data: dict, delta_only: bool = False) -> None:
     """
     Send status to all connected WebSocket clients.
     When delta_only=True, only entries that differ from last_sent_status are sent.
+    A ping is always sent every cycle so clients can detect a stale connection.
     New connections always receive the full snapshot (handled in ws_status handler).
     """
+    clients = state.status_clients.copy()
+    if not clients:
+        return
+
     if delta_only:
         payload_data = {
             ip: data
             for ip, data in status_data.items()
             if data != state.last_sent_status.get(ip)
         }
-        if not payload_data:
-            return
     else:
         payload_data = status_data
 
-    msg = {"type": "status", "data": payload_data}
-    clients = state.status_clients.copy()
-    if not clients:
-        return
-
     async def _send(ws):
         await ws.send_json({"type": "ping"})
-        await ws.send_json(msg)
+        if payload_data:
+            await ws.send_json({"type": "status", "data": payload_data})
 
     results = await asyncio.gather(*[_send(ws) for ws in clients], return_exceptions=True)
     for ws, result in zip(clients, results):

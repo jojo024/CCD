@@ -38,8 +38,10 @@ async def detect_camera_type(ip: str) -> tuple[str, str]:
                     model = data.get("productName", "Blackmagic")
                     log_event("AUTO_DETECT", f"{ip} → blackmagic ({model})")
                     return "blackmagic", "BMD"
-    except Exception:
-        pass
+                else:
+                    logger.debug(f"AUTO_DETECT {ip}: BMD probe returned HTTP {r.status}")
+    except Exception as exc:
+        logger.debug(f"AUTO_DETECT {ip}: BMD probe failed ({type(exc).__name__}: {exc})")
 
     # ── Sony ───────────────────────────────────────────────────────────────────
     try:
@@ -57,13 +59,20 @@ async def detect_camera_type(ip: str) -> tuple[str, str]:
                     if any(k in text for k in ("ModelName=", "SoftVersion=", "LanguageInfo=")):
                         log_event("AUTO_DETECT", f"{ip} → sony (inquiry 200)")
                         return "sony", "FR7"
+                    else:
+                        logger.debug(f"AUTO_DETECT {ip}: Sony probe 200 but no known keys in body: {text[:80]!r}")
                 elif r.status == 401:
                     # Sony uses Digest with realm="Sony"
-                    if "Sony" in r.headers.get("WWW-Authenticate", ""):
+                    auth_hdr = r.headers.get("WWW-Authenticate", "")
+                    if "Sony" in auth_hdr:
                         log_event("AUTO_DETECT", f"{ip} → sony (401 realm)")
                         return "sony", "FR7"
-    except Exception:
-        pass
+                    else:
+                        logger.debug(f"AUTO_DETECT {ip}: Sony probe 401 but realm not Sony: {auth_hdr!r}")
+                else:
+                    logger.debug(f"AUTO_DETECT {ip}: Sony probe returned HTTP {r.status}")
+    except Exception as exc:
+        logger.debug(f"AUTO_DETECT {ip}: Sony probe failed ({type(exc).__name__}: {exc})")
 
     # ── Panasonic (fallback) ───────────────────────────────────────────────────
     log_event("AUTO_DETECT", f"{ip} → panasonic (fallback)")
@@ -72,8 +81,9 @@ async def detect_camera_type(ip: str) -> tuple[str, str]:
 
 async def auto_detect_and_update(ip: str) -> None:
     """
-    Detect camera type, write result to DB, reload location_map.
-    Removes ip from state.pending_type_detection so we don't re-probe.
+    Detect camera type for ip, write result to DB, reload location_map.
+    Removes ip from state.pending_type_detection so we don't re-probe the same
+    camera after a restart until load_from_db() re-evaluates the DB state.
     """
     from app.db import get_session
     from app.db_models import Camera
@@ -87,11 +97,14 @@ async def auto_detect_and_update(ip: str) -> None:
     try:
         with get_session() as session:
             cam = session.exec(select(Camera).where(Camera.ip == ip)).first()
-            if cam:
-                cam.camera_type = camera_type
-                cam.model_hint = model_hint
-                session.add(cam)
-                session.commit()
+            if not cam:
+                logger.warning(f"auto_detect_and_update({ip}): camera not found in DB — skipping write")
+                return
+            cam.camera_type = camera_type
+            cam.model_hint = model_hint
+            session.add(cam)
+            session.commit()
         load_from_db()
+        log_event("AUTO_DETECT", f"{ip}: DB updated — camera_type={camera_type!r} model_hint={model_hint!r}")
     except Exception as e:
         logger.warning(f"auto_detect_and_update({ip}): DB write failed: {e}")

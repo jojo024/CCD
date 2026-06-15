@@ -61,6 +61,16 @@ body {
   box-shadow: 0 0 6px var(--warning);
   animation: pulse-dot-fast 1.2s ease-in-out infinite;
 }
+/* Stale: WS open but no server ping for >15s — data may not be current */
+.nav-brand-dot.ws-stale {
+  background: var(--warning);
+  box-shadow: 0 0 6px var(--warning);
+  animation: pulse-dot 4s ease-in-out infinite;
+}
+/* Flash on each incoming status update — must be last to override other states */
+.nav-brand-dot.ws-data-flash {
+  animation: ws-data-flash 0.55s ease-out forwards;
+}
 
 @keyframes pulse-dot {
   0%, 100% { opacity: 1; }
@@ -69,6 +79,11 @@ body {
 @keyframes pulse-dot-fast {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.2; }
+}
+@keyframes ws-data-flash {
+  0%   { transform: scale(1);   box-shadow: 0 0 6px var(--accent); }
+  30%  { transform: scale(1.8); box-shadow: 0 0 14px var(--accent), 0 0 6px #fff5; }
+  100% { transform: scale(1);   box-shadow: 0 0 6px var(--accent); }
 }
 
 .nav-links {

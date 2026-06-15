@@ -1,3 +1,23 @@
+"""
+Camera inventory routes.
+
+Handles all CRUD operations for the Camera DB table and CSV import/export.
+DB is the source of truth; every mutation ends with load_from_db() so the
+in-memory location_map stays in sync.
+
+Endpoints:
+  GET    /api/cameras                   — list all cameras
+  POST   /api/cameras                   — create single camera
+  PUT    /api/cameras/{id}              — update single camera
+  DELETE /api/cameras/{id}              — delete single camera
+  DELETE /api/cameras                   — delete all cameras
+  POST   /api/cameras/{id}/detect       — auto-detect camera type
+  POST   /api/cameras/renumber          — assign sequential numbers
+  POST   /upload_csv                    — import CSV (upsert or replace)
+  GET    /get_csv                       — export DB as CSV download
+  GET    /edit_csv                      — serve inventory editor UI
+"""
+
 import os
 import io
 import csv as csv_lib
@@ -10,6 +30,7 @@ from sqlmodel import select
 from app.config import STATIC_DIR
 from app.db import get_session
 from app.db_models import Camera, CAM_TYPE_TO_DRIVER
+from app.log import log_event, logger
 from app.services.inventory import import_csv_to_db, load_from_db, export_db_to_csv
 from app.services.status import update_models
 
@@ -69,6 +90,7 @@ def create_camera(payload: CameraPayload):
         session.commit()
         session.refresh(cam)
         load_from_db()
+        log_event("INVENTORY", f"Camera created: #{cam.number} {cam.ip} ({cam.location})")
         return {"id": cam.id, "status": "created"}
 
 
@@ -78,11 +100,13 @@ def update_camera(camera_id: int, payload: CameraPayload):
         cam = session.get(Camera, camera_id)
         if not cam:
             raise HTTPException(status_code=404, detail="Camera not found")
+        old_ip = cam.ip
         for field, value in payload.model_dump().items():
             setattr(cam, field, value)
         session.add(cam)
         session.commit()
         load_from_db()
+        log_event("INVENTORY", f"Camera updated: id={camera_id} ip={old_ip} → {cam.ip} ({cam.location})")
         return {"status": "updated"}
 
 
@@ -95,6 +119,7 @@ def delete_all_cameras():
         session.commit()
         deleted = len(cameras)
     load_from_db()
+    log_event("INVENTORY", f"All cameras deleted ({deleted} rows removed)")
     return {"status": "deleted", "total": deleted}
 
 
@@ -104,9 +129,11 @@ def delete_camera(camera_id: int):
         cam = session.get(Camera, camera_id)
         if not cam:
             raise HTTPException(status_code=404, detail="Camera not found")
+        ip, number, location = cam.ip, cam.number, cam.location
         session.delete(cam)
         session.commit()
         load_from_db()
+        log_event("INVENTORY", f"Camera deleted: #{number} {ip} ({location})")
         return {"status": "deleted"}
 
 
@@ -131,6 +158,7 @@ async def detect_camera(camera_id: int):
             session.commit()
 
     load_from_db()
+    log_event("INVENTORY", f"Manual detect: {ip} → camera_type={camera_type!r} model_hint={model_hint!r}")
     return {"status": "detected", "ip": ip, "camera_type": camera_type, "model_hint": model_hint}
 
 
@@ -146,6 +174,7 @@ def renumber_cameras():
             session.add(cam)
         session.commit()
     load_from_db()
+    log_event("INVENTORY", f"Cameras renumbered: {len(cameras)} cameras assigned sequential numbers")
     return {"status": "renumbered", "total": len(cameras)}
 
 
@@ -212,8 +241,11 @@ async def upload_csv(file: UploadFile = File(...), replace: bool = False):
             session.commit()
         load_from_db()
         await update_models()
+        mode = "replace" if replace else "upsert"
+        log_event("INVENTORY", f"CSV import ({mode}): {imported} cameras imported from {file.filename!r}")
         return {"status": "imported", "cameras": imported}
     except Exception as e:
+        logger.exception(f"CSV import failed for {file.filename!r}: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 

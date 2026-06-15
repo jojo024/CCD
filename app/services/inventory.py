@@ -42,6 +42,7 @@ def _parse_csv_row(row: dict) -> Camera | None:
     number = row.get("CAM NUMBER", "").strip()
     location = row.get("LOCATION", "").strip()
     if not (ip and number and location):
+        logger.debug(f"_parse_csv_row: skipping row with missing ip/number/location: {dict(row)!r}")
         return None
 
     model_hint = row.get("Cam Type", "").strip()
@@ -119,6 +120,7 @@ def export_db_to_csv() -> str:
                 cam.colour, "" if cam.active else "inactive",
                 cam.name, cam.username, cam.password,
             ])
+    logger.info(f"CSV export: {len(cameras)} cameras")
     return buf.getvalue()
 
 
@@ -163,6 +165,11 @@ def load_from_db() -> None:
             for cam in cameras
             if not cam.model_hint and cam.camera_type == "panasonic"
         }
+        if state.pending_type_detection:
+            logger.info(
+                f"load_from_db: {len(state.pending_type_detection)} camera(s) queued for auto-detection: "
+                f"{sorted(state.pending_type_detection)}"
+            )
     except Exception as e:
         logger.exception(f"load_from_db failed: {e}")
 
@@ -182,6 +189,7 @@ async def save_csv_rows(rows: list) -> None:
     csv.writer(buf).writerows(rows)
     async with aiofiles.open(CSV_FILE, mode="w", encoding="utf-8") as f:
         await f.write(buf.getvalue())
+    logger.info(f"save_csv_rows: wrote {len(rows)} rows to {CSV_FILE}")
     import_csv_to_db()
     load_from_db()
 
