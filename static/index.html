@@ -145,12 +145,21 @@
       const st = data[ip];
       updateRowStatus(ip, st.status, st.latency);
 
-      // Update model/version display if the WS broadcast carries it (populated
-      // after update_models() finishes at startup — may arrive on the first
-      // poll cycle, ~10 s after page load).
+      // Update model/version display (arrives after update_models() ~10s after load)
       if (st.model) {
         const el = document.querySelector(`[data-model="${ip}"]`);
         if (el) el.textContent = st.model + (st.version ? ' · ' + st.version : '');
+      }
+
+      // Update icon live when auto-detection changes camera_type
+      // (e.g. newly discovered camera identified as Sony after credentials added)
+      if (st.camera_type) {
+        const img = document.querySelector(`[data-icon="${ip}"]`);
+        if (img) {
+          const _typeIcon = { blackmagic: 'BMD-MICRO-4K-G2', sony: 'FR7' };
+          const newSrc = `/static/${_typeIcon[st.camera_type] || st.model || 'icon'}.png`;
+          if (!img.src.endsWith(newSrc)) img.src = newSrc;
+        }
       }
 
       const ms = Number(st.latency ?? Infinity);
@@ -261,7 +270,8 @@
         row.innerHTML = `
           <div style="display:flex;align-items:center;gap:0.85rem;">
             <div style="position:relative;width:48px;height:34px;flex-shrink:0;">
-              <img src="${iconFile}" style="width:48px;height:34px;object-fit:contain;opacity:0.85;"
+              <img src="${iconFile}" data-icon="${cam.url}"
+                   style="width:48px;height:34px;object-fit:contain;opacity:0.85;"
                    onerror="this.src='/static/icon.png'"/>
               <span class="status-dot" data-key="${cam.url}"
                     style="position:absolute;top:0;right:0;"></span>

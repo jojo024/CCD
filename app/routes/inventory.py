@@ -31,10 +31,23 @@ from app.config import STATIC_DIR
 from app.db import get_session
 from app.db_models import Camera, CAM_TYPE_TO_DRIVER
 from app.log import log_event, logger
+import app.state as _state
 from app.services.inventory import import_csv_to_db, load_from_db, export_db_to_csv
 from app.services.status import update_models
 
 router = APIRouter()
+
+
+def _invalidate_camera(ip: str, camera_type: str, model_hint: str) -> None:
+    """
+    Clear the 1-hour info cache for ip so the next poll re-fetches model/version
+    with the current credentials.  Also re-queues auto-detection when a camera's
+    type is still unconfirmed — e.g. user just added credentials to a newly
+    discovered camera that hasn't been identified yet.
+    """
+    _state.camera_info_cache.pop(ip, None)
+    if not model_hint and camera_type == "panasonic":
+        _state.pending_type_detection.add(ip)
 
 
 
@@ -89,9 +102,12 @@ def create_camera(payload: CameraPayload):
         session.add(cam)
         session.commit()
         session.refresh(cam)
-        load_from_db()
-        log_event("INVENTORY", f"Camera created: #{cam.number} {cam.ip} ({cam.location})")
-        return {"id": cam.id, "status": "created"}
+        ip, camera_type, model_hint = cam.ip, cam.camera_type, cam.model_hint
+        cam_id, number, location = cam.id, cam.number, cam.location
+    load_from_db()
+    _invalidate_camera(ip, camera_type, model_hint)
+    log_event("INVENTORY", f"Camera created: #{number} {ip} ({location})")
+    return {"id": cam_id, "status": "created"}
 
 
 @router.put("/api/cameras/{camera_id}")
@@ -105,9 +121,14 @@ def update_camera(camera_id: int, payload: CameraPayload):
             setattr(cam, field, value)
         session.add(cam)
         session.commit()
-        load_from_db()
-        log_event("INVENTORY", f"Camera updated: id={camera_id} ip={old_ip} → {cam.ip} ({cam.location})")
-        return {"status": "updated"}
+        ip, camera_type, model_hint = cam.ip, cam.camera_type, cam.model_hint
+        location = cam.location
+    load_from_db()
+    _invalidate_camera(ip, camera_type, model_hint)
+    if old_ip != ip:
+        _state.camera_info_cache.pop(old_ip, None)
+    log_event("INVENTORY", f"Camera updated: id={camera_id} ip={old_ip} → {ip} ({location})")
+    return {"status": "updated"}
 
 
 @router.delete("/api/cameras")
@@ -132,9 +153,11 @@ def delete_camera(camera_id: int):
         ip, number, location = cam.ip, cam.number, cam.location
         session.delete(cam)
         session.commit()
-        load_from_db()
-        log_event("INVENTORY", f"Camera deleted: #{number} {ip} ({location})")
-        return {"status": "deleted"}
+    load_from_db()
+    _state.camera_info_cache.pop(ip, None)
+    _state.pending_type_detection.discard(ip)
+    log_event("INVENTORY", f"Camera deleted: #{number} {ip} ({location})")
+    return {"status": "deleted"}
 
 
 @router.post("/api/cameras/{camera_id}/detect")
@@ -240,6 +263,8 @@ async def upload_csv(file: UploadFile = File(...), replace: bool = False):
                 imported += 1
             session.commit()
         load_from_db()
+        # Clear all cached info — credentials may have changed for many cameras
+        _state.camera_info_cache.clear()
         await update_models()
         mode = "replace" if replace else "upsert"
         log_event("INVENTORY", f"CSV import ({mode}): {imported} cameras imported from {file.filename!r}")
