@@ -227,6 +227,7 @@
 
       const wrapper = document.createElement('div');
       wrapper.id = `wrapper-${locId}`;
+      wrapper.dataset.location = loc;
       wrapper.draggable = true;
       wrapper.style.marginBottom = '0.5rem';
       wrapper.addEventListener('dragstart', e => e.dataTransfer.setData('text/plain', wrapper.id));
@@ -305,7 +306,7 @@
   }
 
   function saveLocationOrder() {
-    const order = [...document.querySelectorAll('[id^="wrapper-loc-"]')].map(w => w.id.replace('wrapper-loc-',''));
+    const order = [...document.querySelectorAll('[id^="wrapper-loc-"]')].map(w => w.dataset.location);
     localStorage.setItem('locationOrder', JSON.stringify(order));
   }
 
@@ -516,12 +517,18 @@
     ws.onmessage = e => { try { const m = JSON.parse(e.data); if (m.type === 'status') updateCameraStatus(m.data); } catch{} };
     ws.onclose = () => setTimeout(() => { const w = new WebSocket("ws://" + window.location.host + "/ws/status"); w.onmessage = ws.onmessage; }, 3000);
 
-    // Log WebSocket
-    const wl = new WebSocket("ws://" + window.location.host + "/ws/logs");
-    wl.onmessage = e => {
-      const box = document.getElementById('logOutput');
-      if (box) { box.value += e.data + '\n'; box.scrollTop = box.scrollHeight; }
-    };
+    // Log WebSocket — auto-reconnects on close or error
+    function connectLogWS() {
+      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const wl = new WebSocket(proto + '//' + window.location.host + '/ws/logs');
+      wl.onmessage = e => {
+        const box = document.getElementById('logOutput');
+        if (box) { box.value += e.data + '\n'; box.scrollTop = box.scrollHeight; }
+      };
+      wl.onerror = () => wl.close();
+      wl.onclose = () => setTimeout(connectLogWS, 3000);
+    }
+    connectLogWS();
   });
 </script>
 <script src="/static/nav.js"></script>
