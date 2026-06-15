@@ -13,7 +13,6 @@ import random
 import hashlib
 from datetime import datetime
 
-import aiohttp
 import requests
 
 from app.cameras.base import CameraDriver, CameraInfo
@@ -160,18 +159,26 @@ class SonyDriver(CameraDriver):
     # ------------------------------------------------ ping
 
     async def ping(self, ip: str) -> tuple[bool, int | None]:
-        """Return (online, latency_ms). Uses inquiry.cgi — any sub-500 response counts as online."""
+        """
+        Return (online, latency_ms).
+        Always sends preemptive Digest auth — FR7 requires authentication on all endpoints.
+        """
+        user, pwd = _get_credentials(ip)
+        session = _make_session(user, pwd, ip)
         try:
             start = time.perf_counter()
-            async with aiohttp.ClientSession() as session:
-                async with session.get(
-                    f"http://{ip}/command/inquiry.cgi?inq=system",
-                    timeout=aiohttp.ClientTimeout(total=1),
-                ) as r:
-                    latency = int((time.perf_counter() - start) * 1000)
-                    return r.status < 500, latency
+            r = await _request_with_retry(
+                session.get,
+                f"http://{ip}/command/inquiry.cgi?inq=system",
+                timeout=1,
+                retries=1,
+            )
+            latency = int((time.perf_counter() - start) * 1000)
+            return r.status_code < 500, latency
         except Exception:
             return False, None
+        finally:
+            session.close()
 
     # ------------------------------------------------ send_command
 
