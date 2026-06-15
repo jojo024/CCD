@@ -162,15 +162,33 @@ async def _ws_disconnect(_request: Request, _exc: WebSocketDisconnect):
 
 if __name__ == "__main__":
     import sys
+    import socket
+
+    bind_host = os.getenv("BIND_HOST", "0.0.0.0")
+    bind_port = int(os.getenv("BIND_PORT", "5000"))
+
+    # Collect non-loopback IPv4 addresses to show in the startup banner
+    def _lan_urls(port: int) -> list[str]:
+        urls = []
+        try:
+            for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+                ip = info[4][0]
+                if not ip.startswith("127."):
+                    urls.append(f"http://{ip}:{port}")
+        except Exception:
+            pass
+        return urls or [f"http://<host-ip>:{port}"]
 
     logger.info("╔════════════════════════════════════════════════════════════╗")
     logger.info("║  Camera Control Dashboard — Starting                       ║")
     logger.info("╚════════════════════════════════════════════════════════════╝")
-    logger.info(f"Python {sys.version.split()[0]} | FastAPI running on http://127.0.0.1:5000")
+    logger.info(f"Python {sys.version.split()[0]} | binding on {bind_host}:{bind_port}")
+    for url in _lan_urls(bind_port):
+        logger.info(f"  LAN access: {url}")
     logger.info("Press Ctrl+C to stop")
 
     try:
-        uvicorn.run("main:app", host="127.0.0.1", port=5000, reload=False, log_level="info")
+        uvicorn.run("main:app", host=bind_host, port=bind_port, reload=False, log_level="info")
     except KeyboardInterrupt:
         logger.info("\n╔════════════════════════════════════════════════════════════╗")
         logger.info("║  Shutdown initiated                                        ║")
