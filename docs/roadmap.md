@@ -709,8 +709,13 @@ Implemented after live multi-camera testing revealed that the monitoring page wa
 | 2 | BMD auto-select first camera | 5 min | Done |
 | 3 | Startup update_models | 5 min | Done |
 | 4 | BMD drive remaining field fix (`recordingTimeAvailable`) | 10 min | Done |
+| 5 | Sony FR7 Digest auth (preemptive, User-Agent, Referer) | 1 h | Done |
+| 6 | Sony get_info log broadcast to dashboard | 5 min | Done |
+| 7 | CSV column restructure + Username/Password columns | 1 h | Done |
+| 8 | CSV import replace-vs-update dialog | 20 min | Done |
+| 9 | Renumber button removed (#24) | 5 min | Done |
 
-> **Status:** All items implemented. Commit pending.
+> **Status:** All items implemented in v1.6.0. GitHub issues #24, #25, #27, #29 closed.
 
 ---
 

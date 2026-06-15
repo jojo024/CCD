@@ -77,7 +77,6 @@
       <input type="file" id="csvUpload" accept=".csv" style="display:none"/>
     </label>
     <button class="btn btn-neutral" onclick="window.location.href='/get_csv'" title="Download current inventory as CSV">↓ Export CSV</button>
-    <button class="btn btn-ghost btn-sm" onclick="renumberAll()" title="Reassign camera numbers 1, 2, 3… ordered by location">⟳ Renumber</button>
     <div style="flex:1"></div>
     <div style="position:relative;">
       <input id="searchInput" type="text" placeholder="Search…" oninput="filterTable()"
@@ -228,16 +227,6 @@
     } catch(e) { toast('Save failed: ' + e.message, true); }
   }
 
-  async function renumberAll() {
-    if (!confirm('Renumber all cameras 1, 2, 3… ordered by location then current number?\nThis updates the number field in the database.')) return;
-    try {
-      const r = await fetch('/api/cameras/renumber', {method:'POST'});
-      const d = await r.json();
-      toast(`Renumbered ${d.total} cameras starting from 1`);
-      await loadCameras();
-    } catch(e) { toast('Renumber failed: ' + e.message, true); }
-  }
-
   function nextNumber() {
     if (!cameras.length) return '1';
     const nums = cameras.map(c => parseInt(c.number)).filter(n => !isNaN(n));
@@ -338,21 +327,50 @@
     } catch(e) { toast('Delete failed: ' + e.message, true); }
   }
 
-  // CSV import
+  // CSV import — ask replace vs update before uploading
   document.getElementById('csvUpload').addEventListener('change', async e => {
     const file = e.target.files[0];
     if (!file) return;
+    e.target.value = '';
+
+    const choice = await showImportDialog();
+    if (choice === null) return; // cancelled
+
     const fd = new FormData(); fd.append('file', file);
+    const url = choice === 'replace' ? '/upload_csv?replace=true' : '/upload_csv';
     toast('Importing CSV…');
     try {
-      const r = await fetch('/upload_csv', {method:'POST', body: fd});
+      const r = await fetch(url, {method:'POST', body: fd});
       const d = await r.json();
       if (!r.ok) throw new Error(d.detail || r.status);
       toast(`Imported ${d.cameras} cameras`);
       await loadCameras();
-    } catch(e) { toast('Import failed: ' + e.message, true); }
-    e.target.value = '';
+    } catch(err) { toast('Import failed: ' + err.message, true); }
   });
+
+  function showImportDialog() {
+    return new Promise(resolve => {
+      const overlay = document.createElement('div');
+      overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.55);z-index:500;display:flex;align-items:center;justify-content:center;';
+      overlay.innerHTML = `
+        <div style="background:var(--surface-1);border:1px solid var(--border);border-radius:10px;padding:1.5rem 2rem;max-width:420px;width:90%;box-shadow:0 8px 32px rgba(0,0,0,0.4);">
+          <div style="font-weight:600;font-size:1rem;margin-bottom:0.5rem;">Import CSV</div>
+          <div style="font-size:0.85rem;color:var(--text-muted);margin-bottom:1.25rem;line-height:1.5;">
+            <strong>Update / append</strong> — upsert by IP: update existing cameras, add new ones. Existing credentials are kept unless the CSV provides new ones.<br><br>
+            <strong>Replace all</strong> — delete the entire camera database and rebuild from this CSV. All auth tokens and DB-only fields will be lost.
+          </div>
+          <div style="display:flex;gap:0.6rem;justify-content:flex-end;flex-wrap:wrap;">
+            <button id="dlg-cancel" class="btn btn-ghost btn-sm">Cancel</button>
+            <button id="dlg-update" class="btn btn-neutral">Update / append</button>
+            <button id="dlg-replace" class="btn btn-sm" style="background:rgba(239,68,68,0.15);color:var(--danger);border:1px solid rgba(239,68,68,0.4);">Replace all</button>
+          </div>
+        </div>`;
+      document.body.appendChild(overlay);
+      overlay.querySelector('#dlg-cancel').onclick  = () => { overlay.remove(); resolve(null); };
+      overlay.querySelector('#dlg-update').onclick  = () => { overlay.remove(); resolve('update'); };
+      overlay.querySelector('#dlg-replace').onclick = () => { overlay.remove(); resolve('replace'); };
+    });
+  }
 
   // Toast notifications
   function toast(msg, isError = false) {

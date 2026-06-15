@@ -33,8 +33,12 @@ from app.log import logger
 # ----------------------------------------------------------------- CSV helpers
 
 def _parse_csv_row(row: dict) -> Camera | None:
-    """Convert a raw CSV row dict into a Camera DB model. Returns None if invalid."""
-    ip = row.get("URL", "").strip()
+    """Convert a raw CSV row dict into a Camera DB model. Returns None if invalid.
+
+    Supports both the current format (IP column) and the legacy format (URL column).
+    """
+    # New format uses "IP"; legacy format put the hostname in "URL"
+    ip = row.get("IP", "").strip() or row.get("URL", "").strip()
     number = row.get("CAM NUMBER", "").strip()
     location = row.get("LOCATION", "").strip()
     if not (ip and number and location):
@@ -43,15 +47,20 @@ def _parse_csv_row(row: dict) -> Camera | None:
     model_hint = row.get("Cam Type", "").strip()
     camera_type = CAM_TYPE_TO_DRIVER.get(model_hint, "panasonic")
 
+    # "Name" in current format; "NAME" in legacy format
+    name = row.get("Name", row.get("NAME", number)).strip()
+
     return Camera(
         ip=ip,
         number=number,
-        name=row.get("NAME", number).strip(),
+        name=name,
         location=location,
         camera_type=camera_type,
         model_hint=model_hint,
         colour=row.get("Colour", "").strip(),
         active=row.get("Status", "").strip().lower() != "inactive",
+        username=row.get("Username", "").strip(),
+        password=row.get("Password", "").strip(),
     )
 
 
@@ -79,6 +88,11 @@ def import_csv_to_db() -> int:
                         existing.model_hint = cam.model_hint
                         existing.colour = cam.colour
                         existing.active = cam.active
+                        # Only overwrite credentials when the CSV explicitly provides them
+                        if cam.username:
+                            existing.username = cam.username
+                        if cam.password:
+                            existing.password = cam.password
                         session.add(existing)
                     else:
                         session.add(cam)
@@ -91,12 +105,10 @@ def import_csv_to_db() -> int:
 
 
 def export_db_to_csv() -> str:
-    """
-    Dump DB cameras to CSV string in the original CameraSetup.csv column format.
-    """
+    """Dump all DB cameras to CSV using the current column format."""
     buf = StringIO()
     writer = csv.writer(buf)
-    writer.writerow(["CAM NUMBER", "IP", "Cam Type", "LOCATION", "Status", "Colour", "URL", "CAM SERVER config", "NAME"])
+    writer.writerow(["CAM NUMBER", "IP", "Cam Type", "LOCATION", "Colour", "Status", "Name", "Username", "Password"])
     with get_session() as session:
         cameras = session.exec(
             select(Camera).order_by(Camera.location, cast(Camera.number, Integer))
@@ -104,8 +116,8 @@ def export_db_to_csv() -> str:
         for cam in cameras:
             writer.writerow([
                 cam.number, cam.ip, cam.model_hint, cam.location,
-                "" if cam.active else "inactive",
-                cam.colour, cam.ip, cam.ip, cam.name,
+                cam.colour, "" if cam.active else "inactive",
+                cam.name, cam.username, cam.password,
             ])
     return buf.getvalue()
 

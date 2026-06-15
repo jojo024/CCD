@@ -22,6 +22,13 @@ Updated as issues are discovered or resolved. Bugs fixed in the June 2026 rework
 
 | Date | Issue | Fix |
 |---|---|---|
+| 2026-06-15 | Sony FR7 Digest auth silently never sent — standard `requests` challenge-response sends an unauthenticated request first; Sony closes the connection instead of returning a 401 challenge, so credentials were never forwarded | `PreemptiveDigestAuth` class computes and injects the `Authorization: Digest` header on the first request using a fixed nonce that Sony accepts |
+| 2026-06-15 | Sony FR7 returning 401 despite correct credentials — camera requires a browser-style `User-Agent` and a `Referer` header | Added `Mozilla/5.0 (Windows NT 10.0; Win64; x64)` User-Agent and `Referer: http://{ip}/` to all Sony sessions in `_make_session()` |
+| 2026-06-15 | Sony `get_info` diagnostic lines (HTTP status, auth mode, response) only visible in server log, not dashboard | Changed from `logger.info()` to `log_event()` so lines broadcast to `/ws/logs` and appear in the dashboard log panel |
+| 2026-06-15 | CSV import had no choice between overwrite-all and upsert — always silently upserted | Import dialog added to `edit.html`; **Update / append** upserts by IP, **Replace all** deletes then re-inserts; backend `?replace=true` param |
+| 2026-06-15 | CSV missing Username/Password columns — credentials set in Settings were lost when exporting and re-importing CSV | `Username` and `Password` columns added to CSV export/import; on upsert, existing credentials are preserved when columns are blank |
+| 2026-06-15 | CSV had duplicate IP column (`IP` empty, `URL`, `CAM SERVER config` all holding the same hostname) | New format: `CAM NUMBER, IP, Cam Type, LOCATION, Colour, Status, Name, Username, Password`; import still accepts old `URL` column as fallback |
+| 2026-06-15 | Renumber button reassigned numbers in DB insertion order (1, 10, 11, 101…) instead of numeric ascending | Button removed; numbers are edited directly per row; table sorts numerically by # column header click |
 | 2026-06-14 | BMD page showed "Select a camera from the list" indefinitely — control panel only appeared after a manual click | Auto-select first camera at end of `loadCameraList()` in `bmd.html` |
 | 2026-06-14 | Model/version info blank on all pages until dashboard was loaded at least once | `asyncio.create_task(update_models())` added to lifespan after `load_from_db()` — model info fetched at startup |
 | 2026-06-14 | Monitoring "Most used cameras" always empty without TSL tally configured, making page look broken | Replaced with "Current camera status" table using `/locations` + `/camera_status` — always populated by camera polling loop |

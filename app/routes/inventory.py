@@ -118,8 +118,14 @@ def renumber_cameras():
 # ────────────────────────────────────────────────────────────────────────────
 
 @router.post("/upload_csv")
-async def upload_csv(file: UploadFile = File(...)):
-    """Parse a CSV in memory and upsert into the DB. Does not write to disk."""
+async def upload_csv(file: UploadFile = File(...), replace: bool = False):
+    """Parse a CSV in memory and upsert (or replace) cameras in the DB.
+
+    replace=true: delete all existing cameras first, then insert from CSV.
+    replace=false (default): upsert by IP — update existing rows, insert new ones.
+    Credentials (username/password) are preserved for existing cameras when the
+    CSV leaves those columns blank.
+    """
     if not (file.filename or "").endswith(".csv"):
         raise HTTPException(status_code=400, detail="File must be a .csv")
     try:
@@ -127,16 +133,25 @@ async def upload_csv(file: UploadFile = File(...)):
         reader = csv_lib.DictReader(io.StringIO(content))
         imported = 0
         with get_session() as session:
+            if replace:
+                all_cams = session.exec(select(Camera)).all()
+                for c in all_cams:
+                    session.delete(c)
+                session.flush()
             for row in reader:
-                ip = row.get("URL", "").strip()
+                # Support new format (IP column) and legacy format (URL column)
+                ip = row.get("IP", "").strip() or row.get("URL", "").strip()
                 number = row.get("CAM NUMBER", "").strip()
                 location = row.get("LOCATION", "").strip()
                 if not (ip and number and location):
                     continue
                 model_hint = row.get("Cam Type", "").strip()
+                # "Name" in current format; "NAME" in legacy format
+                name = row.get("Name", row.get("NAME", number)).strip()
+                username = row.get("Username", "").strip()
+                password = row.get("Password", "").strip()
                 cam_data = {
-                    "ip": ip, "number": number,
-                    "name": row.get("NAME", number).strip(),
+                    "ip": ip, "number": number, "name": name,
                     "location": location,
                     "camera_type": CAM_TYPE_TO_DRIVER.get(model_hint, "panasonic"),
                     "model_hint": model_hint,
@@ -144,11 +159,18 @@ async def upload_csv(file: UploadFile = File(...)):
                     "active": row.get("Status", "").strip().lower() != "inactive",
                 }
                 existing = session.exec(select(Camera).where(Camera.ip == ip)).first()
-                if existing:
+                if existing and not replace:
                     for k, v in cam_data.items():
                         setattr(existing, k, v)
+                    # Only overwrite credentials when the CSV explicitly provides them
+                    if username:
+                        existing.username = username
+                    if password:
+                        existing.password = password
                     session.add(existing)
                 else:
+                    cam_data["username"] = username
+                    cam_data["password"] = password
                     session.add(Camera(**cam_data))
                 imported += 1
             session.commit()
