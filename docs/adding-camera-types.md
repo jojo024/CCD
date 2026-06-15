@@ -140,8 +140,23 @@ _controller_map = {
   - `d` = day-of-week (1=Sun … 7=Sat): `(now.weekday() + 1) % 7 + 1`
   - `n` = timezone code (same formula as Panasonic)
 - **Snapshot:** Not available
-- **Auth:** HTTP Digest
+- **Auth:** HTTP Digest (standard challenge-response via `requests.auth.HTTPDigestAuth`)
 - Vendor docs: Sony developer portal (no PDF in `documentation/` yet)
+
+#### Sony FR7 quirks — read before touching the driver
+
+**1. The `Referer` header is mandatory and must be lowercase.**
+nginx on the FR7 does a case-sensitive string comparison between the `Referer` header and the request `Host` header. `requests` always lowercases the URL hostname (RFC 3986 §3.2.2), so `Host` is always lowercase. If the camera's hostname is stored in the DB with mixed case (e.g. `Cat.camera.site.io`), our manually-set `Referer: http://Cat.camera.site.io/` won't match `Host: cat.camera.site.io` and nginx returns **403 before auth is evaluated** — no `WWW-Authenticate` header is included, making it look like an auth problem.
+**Rule:** always use `ip.lower()` when constructing the `Referer` header. See `_make_session()` in `app/cameras/sony.py`.
+
+**2. Standard HTTP Digest challenge-response is the correct auth method.**
+`requests.auth.HTTPDigestAuth` works correctly: it sends the first request unauthenticated, receives the camera's `401 + WWW-Authenticate` (with the real realm and a fresh nonce), then resends with the correct hash. This avoids hardcoding the realm, which varies across firmware versions.
+
+**3. Some older firmware closes the connection before the 401 challenge.**
+For these cameras, `HTTPDigestAuth` fails with a `ConnectionError` because there is no 401 response to process. `_request()` in `sony.py` catches this and retries with `PreemptiveDigestAuth` (hardcoded `realm="Sony"`, static nonce). If preemptive auth also fails with 403, the realm is wrong for that firmware — the only fix is to capture the `WWW-Authenticate` header from a 401 using a different client (e.g. Insomnia) and update the hardcoded realm.
+
+**4. Some info endpoints require no auth at all.**
+`inquiry.cgi?inq=system` returns 200 with full data when the correct `Referer` is present and no auth is sent. Auth is only enforced on control/write endpoints. This means cameras without credentials stored in the DB will still report model info correctly.
 
 ### Blackmagic Studio Camera Micro
 - **Base URL:** `http://{ip}/control/api/v1/`
