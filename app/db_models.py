@@ -11,13 +11,18 @@ class AppSetting(SQLModel, table=True):
 
 # Maps raw 'Cam Type' CSV values to driver keys used in app/cameras/__init__.py
 CAM_TYPE_TO_DRIVER: dict[str, str] = {
+    # CSV / user-set values
     "150": "panasonic",   # AW-UE150
     "70":  "panasonic",   # AW-UE70
     "130": "panasonic",   # AW-HE130
     "140": "panasonic",   # AW-HR140
-    "FR7": "sony",        # Sony FR7 (future)
-    "MICRO": "blackmagic", # BMD Studio Camera Micro (future)
+    "FR7": "sony",        # Sony FR7
+    "MICRO": "blackmagic",
     "BMD": "blackmagic",
+    # Auto-detected shorthands written by detection.py
+    "panasonic":  "panasonic",
+    "sony":       "sony",
+    "blackmagic": "blackmagic",
 }
 
 

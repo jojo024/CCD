@@ -201,6 +201,7 @@ async def async_camera_status() -> dict:
 
     # Detect transitions and handle side-effects (A, C)
     from app.services.alerts import fire as alert_fire
+    from app.services.detection import auto_detect_and_update
     for ip, new_info in status_data.items():
         old_info = state.last_sent_status.get(ip)
         if old_info and new_info["status"] != old_info["status"]:
@@ -216,9 +217,15 @@ async def async_camera_status() -> dict:
             asyncio.create_task(
                 alert_fire(event, ip, new_info, latency)
             )
+            # Auto-detect camera type when it first comes online with no confirmed type
+            if new_info["status"] == "online" and ip in state.pending_type_detection:
+                asyncio.create_task(auto_detect_and_update(ip))
         elif not old_info:
             # First poll result — write initial state
             _write_event(ip, new_info["status"], {"latency": new_info.get("latency")})
+            # Also trigger detection on first-seen online cameras
+            if new_info["status"] == "online" and ip in state.pending_type_detection:
+                asyncio.create_task(auto_detect_and_update(ip))
 
     # D: broadcast only changed entries to existing connections
     await broadcast_status(status_data, delta_only=True)

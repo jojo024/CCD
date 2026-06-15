@@ -154,6 +154,15 @@ def load_from_db() -> None:
         state.location_map = new_map
         total = sum(len(v) for v in new_map.values())
         logger.info(f"location_map loaded: {total} cameras across {len(new_map)} locations")
+
+        # Mark cameras with no confirmed type as eligible for auto-detection.
+        # Condition: model_hint is empty AND camera_type is still the default "panasonic"
+        # (meaning the user never explicitly set a type — e.g. added via Discovery).
+        state.pending_type_detection = {
+            cam.ip
+            for cam in cameras
+            if not cam.model_hint and cam.camera_type == "panasonic"
+        }
     except Exception as e:
         logger.exception(f"load_from_db failed: {e}")
 

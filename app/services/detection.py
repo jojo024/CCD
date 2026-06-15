@@ -1,0 +1,97 @@
+"""
+Auto camera-type detection.
+
+Detection order:
+  1. Blackmagic — GET /control/api/v1/system/product → 200 + JSON productName
+  2. Sony        — GET /command/inquiry.cgi?inq=system → 200 with ModelName= body,
+                   or 401 with WWW-Authenticate: Digest realm="Sony"
+  3. Panasonic   — fallback (most common; its own /cgi-bin/ paths are distinctive
+                   in the reverse direction but we don't need them here)
+
+model_hint written on detection uses the CAM_TYPE_TO_DRIVER shorthand keys so
+CSV round-trips keep working: "BMD" → blackmagic, "FR7" → sony, "panasonic" → panasonic.
+"""
+
+import aiohttp
+
+import app.state as state
+from app.log import log_event, logger
+
+
+async def detect_camera_type(ip: str) -> tuple[str, str]:
+    """
+    Probe ip and return (camera_type, model_hint).
+    Always returns a result — falls back to ("panasonic", "panasonic") when
+    neither BMD nor Sony endpoint responds with a recognisable fingerprint.
+    """
+    timeout = aiohttp.ClientTimeout(total=2)
+
+    # ── Blackmagic ─────────────────────────────────────────────────────────────
+    try:
+        async with aiohttp.ClientSession() as s:
+            async with s.get(
+                f"http://{ip}/control/api/v1/system/product",
+                timeout=timeout,
+            ) as r:
+                if r.status == 200:
+                    data = await r.json(content_type=None)
+                    model = data.get("productName", "Blackmagic")
+                    log_event("AUTO_DETECT", f"{ip} → blackmagic ({model})")
+                    return "blackmagic", "BMD"
+    except Exception:
+        pass
+
+    # ── Sony ───────────────────────────────────────────────────────────────────
+    try:
+        async with aiohttp.ClientSession() as s:
+            async with s.get(
+                f"http://{ip}/command/inquiry.cgi?inq=system",
+                timeout=timeout,
+                headers={
+                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+                    "Referer": f"http://{ip}/",
+                },
+            ) as r:
+                if r.status == 200:
+                    text = await r.text()
+                    if any(k in text for k in ("ModelName=", "SoftVersion=", "LanguageInfo=")):
+                        log_event("AUTO_DETECT", f"{ip} → sony (inquiry 200)")
+                        return "sony", "FR7"
+                elif r.status == 401:
+                    # Sony uses Digest with realm="Sony"
+                    if "Sony" in r.headers.get("WWW-Authenticate", ""):
+                        log_event("AUTO_DETECT", f"{ip} → sony (401 realm)")
+                        return "sony", "FR7"
+    except Exception:
+        pass
+
+    # ── Panasonic (fallback) ───────────────────────────────────────────────────
+    log_event("AUTO_DETECT", f"{ip} → panasonic (fallback)")
+    return "panasonic", "panasonic"
+
+
+async def auto_detect_and_update(ip: str) -> None:
+    """
+    Detect camera type, write result to DB, reload location_map.
+    Removes ip from state.pending_type_detection so we don't re-probe.
+    """
+    from app.db import get_session
+    from app.db_models import Camera
+    from app.services.inventory import load_from_db
+    from sqlmodel import select
+
+    state.pending_type_detection.discard(ip)
+
+    camera_type, model_hint = await detect_camera_type(ip)
+
+    try:
+        with get_session() as session:
+            cam = session.exec(select(Camera).where(Camera.ip == ip)).first()
+            if cam:
+                cam.camera_type = camera_type
+                cam.model_hint = model_hint
+                session.add(cam)
+                session.commit()
+        load_from_db()
+    except Exception as e:
+        logger.warning(f"auto_detect_and_update({ip}): DB write failed: {e}")

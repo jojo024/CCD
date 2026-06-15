@@ -77,6 +77,7 @@
       <input type="file" id="csvUpload" accept=".csv" style="display:none"/>
     </label>
     <button class="btn btn-neutral" onclick="window.location.href='/get_csv'" title="Download current inventory as CSV">↓ Export CSV</button>
+    <button class="btn btn-ghost btn-sm" onclick="detectAll()" title="Probe all cameras and auto-detect their type">Detect All</button>
     <button class="btn btn-sm" onclick="deleteAllCameras()" title="Delete all cameras from the database"
       style="background:rgba(239,68,68,0.1);color:var(--danger);border:1px solid rgba(239,68,68,0.35);">
       Delete All
@@ -170,6 +171,7 @@
         </td>
         <td>
           <button class="row-btn" onclick="startEdit(${cam.id})">Edit</button>
+          <button class="row-btn" onclick="detectCamera(${cam.id})" title="Auto-detect camera type by probing the device">Detect</button>
           <button class="row-btn danger" onclick="deleteCamera(${cam.id}, '${cam.ip}')">Delete</button>
         </td>
       `;
@@ -332,6 +334,29 @@
       cameras = cameras.filter(c => c.id !== id);
       renderTable();
     } catch(e) { toast('Delete failed: ' + e.message, true); }
+  }
+
+  async function detectCamera(id) {
+    const cam = cameras.find(c => c.id === id);
+    toast(`Probing ${cam?.ip || id}…`);
+    try {
+      const r = await fetch(`/api/cameras/${id}/detect`, { method: 'POST' });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.detail || r.status);
+      toast(`Detected: ${d.camera_type} (${d.ip})`);
+      await loadCameras();
+    } catch(e) { toast('Detect failed: ' + e.message, true); }
+  }
+
+  async function detectAll() {
+    toast(`Probing ${cameras.length} cameras…`);
+    const results = await Promise.allSettled(
+      cameras.map(c => fetch(`/api/cameras/${c.id}/detect`, { method: 'POST' }).then(r => r.json()))
+    );
+    const ok  = results.filter(r => r.status === 'fulfilled').length;
+    const err = results.length - ok;
+    toast(`Detected ${ok} cameras${err ? `, ${err} failed` : ''}`);
+    await loadCameras();
   }
 
   async function deleteAllCameras() {

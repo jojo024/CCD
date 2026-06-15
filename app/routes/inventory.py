@@ -110,6 +110,30 @@ def delete_camera(camera_id: int):
         return {"status": "deleted"}
 
 
+@router.post("/api/cameras/{camera_id}/detect")
+async def detect_camera(camera_id: int):
+    """Probe the camera at its IP and auto-detect its type. Updates DB and location_map."""
+    with get_session() as session:
+        cam = session.get(Camera, camera_id)
+        if not cam:
+            raise HTTPException(status_code=404, detail="Camera not found")
+        ip = cam.ip
+
+    from app.services.detection import detect_camera_type
+    camera_type, model_hint = await detect_camera_type(ip)
+
+    with get_session() as session:
+        cam = session.get(Camera, camera_id)
+        if cam:
+            cam.camera_type = camera_type
+            cam.model_hint = model_hint
+            session.add(cam)
+            session.commit()
+
+    load_from_db()
+    return {"status": "detected", "ip": ip, "camera_type": camera_type, "model_hint": model_hint}
+
+
 @router.post("/api/cameras/renumber")
 def renumber_cameras():
     """Assign sequential numbers 1, 2, 3… to all cameras ordered by location then current number."""

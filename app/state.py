@@ -28,6 +28,10 @@ connected_clients: set[WebSocket] = set()
 status_lock = asyncio.Lock()
 location_lock = asyncio.Lock()
 
+# IPs where camera_type has not been confirmed — eligible for auto-detection
+# Populated by load_from_db(); entries removed when detection completes.
+pending_type_detection: set[str] = set()
+
 # ── Routing ───────────────────────────────────────────────────────────────────
 
 # Current crosspoint state: (level, dest) -> source
