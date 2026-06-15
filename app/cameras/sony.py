@@ -87,12 +87,16 @@ def _make_session(user: str, pwd: str, ip: str) -> requests.Session:
     requests.auth.HTTPDigestAuth handles the 401 round-trip automatically,
     extracting the real realm and nonce from the camera — so the hash is
     computed correctly regardless of firmware-specific realm values.
-    The Referer header is required; Sony rejects requests without it.
+
+    The Referer header is required and MUST use a lowercase hostname.
+    nginx on the FR7 does a case-sensitive Referer check against the
+    (always-lowercase) request Host header — uppercase letters in the
+    Referer return 403 before auth is even evaluated.
     """
     session = requests.Session()
     session.headers.update({
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
-        "Referer": f"http://{ip}/",
+        "Referer": f"http://{ip.lower()}/",
     })
     if user:
         session.auth = requests.auth.HTTPDigestAuth(user, pwd)
@@ -104,11 +108,12 @@ def _make_preemptive_session(user: str, pwd: str, ip: str) -> requests.Session:
     Fallback session using preemptive Digest auth (static nonce, realm="Sony").
     Used only when the camera closes the TCP connection before sending a 401,
     making standard challenge-response impossible.
+    Referer uses lowercase hostname for the same reason as _make_session.
     """
     session = requests.Session()
     session.headers.update({
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
-        "Referer": f"http://{ip}/",
+        "Referer": f"http://{ip.lower()}/",
     })
     if user:
         session.auth = PreemptiveDigestAuth(user, pwd)
