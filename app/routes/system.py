@@ -258,3 +258,80 @@ async def clear_log():
     open(LOG_FILE, "w").close()
     log_event("CLEAR_LOG", "Log cleared")
     return {"status": "Log cleared"}
+
+
+# ── Sony auth diagnostic ──────────────────────────────────────────────────────
+
+@router.get("/api/debug/sony-probe")
+async def sony_probe(ip: str):
+    """
+    Probe a Sony camera with three auth strategies and return the raw
+    request/response details so auth failures can be diagnosed.
+
+    Tests:
+      1. No auth (just Referer) — reveals what the camera returns when
+         unauthenticated, including the WWW-Authenticate challenge header.
+      2. HTTPDigestAuth — challenge-response; r.history shows the 401 leg.
+      3. PreemptiveDigestAuth — static realm="Sony"; shows the exact
+         Authorization header we compute so the hash can be verified.
+    """
+    import requests as _req
+    import requests.auth as _reqauth
+    from app.cameras.sony import _get_credentials, _make_preemptive_session
+
+    user, pwd = _get_credentials(ip)
+    url = f"http://{ip}/command/inquiry.cgi?inq=system"
+    _hdrs = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", "Referer": f"http://{ip}/"}
+    results: dict = {"ip": ip, "url": url, "username": user, "credentials_found": bool(user)}
+
+    # ── Test 1: no auth ────────────────────────────────────────────────────────
+    try:
+        r = await asyncio.to_thread(_req.get, url, headers=_hdrs, timeout=3)
+        results["test_no_auth"] = {
+            "status": r.status_code,
+            "www_authenticate": r.headers.get("WWW-Authenticate"),
+            "body": r.text[:500],
+        }
+    except Exception as e:
+        results["test_no_auth"] = {"error": type(e).__name__ + ": " + str(e)}
+
+    # ── Test 2: standard HTTPDigestAuth ───────────────────────────────────────
+    if user:
+        session2 = _req.Session()
+        session2.headers.update(_hdrs)
+        session2.auth = _reqauth.HTTPDigestAuth(user, pwd)
+        try:
+            r2 = await asyncio.to_thread(session2.get, url, timeout=3)
+            results["test_http_digest"] = {
+                "status": r2.status_code,
+                "authorization_sent": r2.request.headers.get("Authorization"),
+                "challenge_received": [
+                    {"status": hr.status_code,
+                     "www_authenticate": hr.headers.get("WWW-Authenticate")}
+                    for hr in r2.history
+                ],
+                "body": r2.text[:500],
+            }
+        except Exception as e:
+            results["test_http_digest"] = {"error": type(e).__name__ + ": " + str(e)}
+        finally:
+            session2.close()
+
+    # ── Test 3: preemptive Digest (realm="Sony", static nonce) ────────────────
+    if user:
+        pre = _make_preemptive_session(user, pwd, ip)
+        try:
+            # Prepare once to capture the Authorization header we compute
+            prep = pre.prepare_request(_req.Request("GET", url))
+            r3 = await asyncio.to_thread(pre.get, url, timeout=3)
+            results["test_preemptive"] = {
+                "status": r3.status_code,
+                "authorization_sent": prep.headers.get("Authorization"),
+                "body": r3.text[:500],
+            }
+        except Exception as e:
+            results["test_preemptive"] = {"error": type(e).__name__ + ": " + str(e)}
+        finally:
+            pre.close()
+
+    return results
