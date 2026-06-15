@@ -47,11 +47,28 @@ body {
   background: var(--accent);
   box-shadow: 0 0 6px var(--accent);
   animation: pulse-dot 3s ease-in-out infinite;
+  transition: background 0.4s, box-shadow 0.4s;
+}
+
+/* WS connection states applied by ws.js */
+.nav-brand-dot.ws-disconnected {
+  background: var(--danger);
+  box-shadow: 0 0 6px var(--danger);
+  animation: pulse-dot-fast 0.8s ease-in-out infinite;
+}
+.nav-brand-dot.ws-connecting {
+  background: var(--warning);
+  box-shadow: 0 0 6px var(--warning);
+  animation: pulse-dot-fast 1.2s ease-in-out infinite;
 }
 
 @keyframes pulse-dot {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.4; }
+}
+@keyframes pulse-dot-fast {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.2; }
 }
 
 .nav-links {

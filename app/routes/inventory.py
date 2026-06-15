@@ -86,6 +86,18 @@ def update_camera(camera_id: int, payload: CameraPayload):
         return {"status": "updated"}
 
 
+@router.delete("/api/cameras")
+def delete_all_cameras():
+    with get_session() as session:
+        cameras = session.exec(select(Camera)).all()
+        for cam in cameras:
+            session.delete(cam)
+        session.commit()
+        deleted = len(cameras)
+    load_from_db()
+    return {"status": "deleted", "total": deleted}
+
+
 @router.delete("/api/cameras/{camera_id}")
 def delete_camera(camera_id: int):
     with get_session() as session:

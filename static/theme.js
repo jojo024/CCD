@@ -23,5 +23,5 @@ export function toggleDarkMode(iconId = "darkModeIcon") {
 
 function _updateBtn(id, isDark) {
   const btn = document.getElementById(id);
-  if (btn) btn.textContent = isDark ? "Light" : "Dark";
+  if (btn) btn.textContent = isDark ? "☀️" : "🌙";
 }
