@@ -23,7 +23,7 @@ import io
 import csv as csv_lib
 from fastapi import APIRouter, HTTPException, UploadFile, File
 from fastapi.responses import FileResponse, Response, JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 from sqlalchemy import cast, Integer
 from sqlmodel import select
 
@@ -70,6 +70,11 @@ class CameraPayload(BaseModel):
     password: str = ""     # HTTP Digest password
     lrc_destination_id: int | None = None
     lrc_source_id: int | None = None
+
+    @field_validator("ip", mode="before")
+    @classmethod
+    def _normalise_ip(cls, v: object) -> object:
+        return v.lower() if isinstance(v, str) else v
 
 
 @router.get("/api/cameras")
@@ -228,7 +233,7 @@ async def upload_csv(file: UploadFile = File(...), replace: bool = False):
                 session.flush()
             for row in reader:
                 # Support new format (IP column) and legacy format (URL column)
-                ip = row.get("IP", "").strip() or row.get("URL", "").strip()
+                ip = (row.get("IP", "").strip() or row.get("URL", "").strip()).lower()
                 number = row.get("CAM NUMBER", "").strip()
                 location = row.get("LOCATION", "").strip()
                 if not (ip and number and location):

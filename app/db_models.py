@@ -82,3 +82,10 @@ class Camera(SQLModel, table=True):
     title: str = ""
     version: str = ""
     fmt: str = ""
+
+    def __setattr__(self, name: str, value: object) -> None:
+        if name == "ip" and isinstance(value, str):
+            value = value.lower()
+        super().__setattr__(name, value)
+
+

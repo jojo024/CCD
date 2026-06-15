@@ -38,7 +38,7 @@ def _parse_csv_row(row: dict) -> Camera | None:
     Supports both the current format (IP column) and the legacy format (URL column).
     """
     # New format uses "IP"; legacy format put the hostname in "URL"
-    ip = row.get("IP", "").strip() or row.get("URL", "").strip()
+    ip = (row.get("IP", "").strip() or row.get("URL", "").strip()).lower()
     number = row.get("CAM NUMBER", "").strip()
     location = row.get("LOCATION", "").strip()
     if not (ip and number and location):

@@ -40,6 +40,13 @@ def _migrate() -> None:
             existing = {r[1] for r in rows}
             if column not in existing:
                 conn.execute(_sa_text(sql))
+
+        # Idempotent data fix: normalise all camera hostnames to lowercase.
+        # nginx on Sony FR7 does a case-sensitive Referer vs Host comparison —
+        # mixed-case hostnames in the DB caused 403s on every request.
+        conn.execute(_sa_text(
+            "UPDATE camera SET ip = LOWER(ip) WHERE ip != LOWER(ip)"
+        ))
         conn.commit()
 
 
