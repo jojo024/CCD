@@ -4,11 +4,16 @@ from sqlmodel import Field, SQLModel
 
 
 class User(SQLModel, table=True):
-    """Application user — stores credentials and role for access control."""
+    """Application user — stores credentials and role for access control.
+
+    role: "admin" — full access to everything; "user" — allowed_pages controls access.
+    allowed_pages: JSON array of page IDs the user can see/use (ignored for admin role).
+    """
     id: Optional[int] = Field(default=None, primary_key=True)
     username: str = Field(unique=True, index=True)
     password_hash: str
     role: str = Field(default="user")  # "admin" or "user"
+    allowed_pages: str = Field(default='["dashboard","heatmap","monitoring"]')
 
 
 class AppSetting(SQLModel, table=True):

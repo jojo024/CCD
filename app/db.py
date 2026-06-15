@@ -26,11 +26,12 @@ def init_db() -> None:
 def _migrate() -> None:
     """Add columns introduced after the initial schema without dropping existing data."""
     migrations = [
-        ("camera",       "maintenance", "ALTER TABLE camera ADD COLUMN maintenance BOOLEAN NOT NULL DEFAULT 0"),
-        ("camera",       "auth_token",  "ALTER TABLE camera ADD COLUMN auth_token TEXT NOT NULL DEFAULT ''"),
-        ("camera",       "username",    "ALTER TABLE camera ADD COLUMN username TEXT NOT NULL DEFAULT ''"),
-        ("camera",       "password",    "ALTER TABLE camera ADD COLUMN password TEXT NOT NULL DEFAULT ''"),
-        ("cameraevent",  "extra",       "ALTER TABLE cameraevent ADD COLUMN extra TEXT NOT NULL DEFAULT ''"),
+        ("camera",       "maintenance",   "ALTER TABLE camera ADD COLUMN maintenance BOOLEAN NOT NULL DEFAULT 0"),
+        ("camera",       "auth_token",    "ALTER TABLE camera ADD COLUMN auth_token TEXT NOT NULL DEFAULT ''"),
+        ("camera",       "username",      "ALTER TABLE camera ADD COLUMN username TEXT NOT NULL DEFAULT ''"),
+        ("camera",       "password",      "ALTER TABLE camera ADD COLUMN password TEXT NOT NULL DEFAULT ''"),
+        ("cameraevent",  "extra",         "ALTER TABLE cameraevent ADD COLUMN extra TEXT NOT NULL DEFAULT ''"),
+        ("user",         "allowed_pages", 'ALTER TABLE "user" ADD COLUMN allowed_pages TEXT NOT NULL DEFAULT \'["dashboard","heatmap","monitoring"]\''),
     ]
     with engine.connect() as conn:
         for table, column, sql in migrations:

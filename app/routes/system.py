@@ -19,42 +19,44 @@ import app.state as state
 from app.cameras import get_driver
 from app.config import LOG_FILE, STATIC_DIR, format_hex_map, freq_domain_map
 from app.log import log_event, log_error
-from app.routes.auth import require_admin
+from app.routes.auth import require_admin, require_page
 from app.services.status import update_models, async_camera_status
 
 router = APIRouter()
 
-_admin = [Depends(require_admin)]
-
 # ── Page serving ──────────────────────────────────────────────────────────────
 
-@router.get("/camera_settings", dependencies=_admin)
-async def serve_camera_settings():
-    return FileResponse(os.path.join(STATIC_DIR, "settings.html"))
+@router.get("/heatmap", dependencies=[Depends(require_page("heatmap"))])
+async def serve_heatmap():
+    return FileResponse(os.path.join(STATIC_DIR, "heatmap.html"))
 
-@router.get("/discovery", dependencies=_admin)
-async def serve_discovery():
-    return FileResponse(os.path.join(STATIC_DIR, "discovery.html"))
-
-@router.get("/routing", dependencies=_admin)
-async def serve_routing():
-    return FileResponse(os.path.join(STATIC_DIR, "routing.html"))
-
-@router.get("/monitoring")
-async def serve_monitoring():
-    return FileResponse(os.path.join(STATIC_DIR, "monitoring.html"))
-
-@router.get("/snapshots")
+@router.get("/snapshots", dependencies=[Depends(require_page("snapshots"))])
 async def serve_snapshots():
     return FileResponse(os.path.join(STATIC_DIR, "snapshots.html"))
 
-@router.get("/bmd", dependencies=_admin)
+@router.get("/monitoring", dependencies=[Depends(require_page("monitoring"))])
+async def serve_monitoring():
+    return FileResponse(os.path.join(STATIC_DIR, "monitoring.html"))
+
+@router.get("/camera_settings", dependencies=[Depends(require_page("camera_settings"))])
+async def serve_camera_settings():
+    return FileResponse(os.path.join(STATIC_DIR, "settings.html"))
+
+@router.get("/scene_settings", dependencies=[Depends(require_page("scene_settings"))])
+async def serve_scene_settings():
+    return FileResponse(os.path.join(STATIC_DIR, "scene_settings.html"))
+
+@router.get("/discovery", dependencies=[Depends(require_page("discovery"))])
+async def serve_discovery():
+    return FileResponse(os.path.join(STATIC_DIR, "discovery.html"))
+
+@router.get("/routing", dependencies=[Depends(require_page("routing"))])
+async def serve_routing():
+    return FileResponse(os.path.join(STATIC_DIR, "routing.html"))
+
+@router.get("/bmd", dependencies=[Depends(require_page("bmd"))])
 async def serve_bmd():
     return FileResponse(os.path.join(STATIC_DIR, "bmd.html"))
-
-@router.get("/heatmap")
-async def serve_heatmap():
-    return FileResponse(os.path.join(STATIC_DIR, "heatmap.html"))
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -112,7 +114,7 @@ async def sync_time(data: dict):
 
 # ── Frequency switch (Item 1: to_thread) ─────────────────────────────────────
 
-@router.post("/update_camera_frequency", dependencies=_admin)
+@router.post("/update_camera_frequency", dependencies=[Depends(require_admin)])
 async def update_camera_frequency(data: dict):
     format_name = data.get("format")
     username = data.get("username")
@@ -156,7 +158,7 @@ async def update_camera_frequency(data: dict):
 
 # ── Format apply (Item 1: to_thread on every requests call) ──────────────────
 
-@router.post("/apply_camera_format", dependencies=_admin)
+@router.post("/apply_camera_format", dependencies=[Depends(require_admin)])
 async def apply_camera_format(data: dict):
     format_name = data.get("format")
     username = data.get("username")
@@ -260,7 +262,7 @@ async def download_log():
     return FileResponse(LOG_FILE, media_type="text/plain", filename="system.log")
 
 
-@router.post("/clear_log", dependencies=_admin)
+@router.post("/clear_log", dependencies=[Depends(require_admin)])
 async def clear_log():
     open(LOG_FILE, "w").close()
     log_event("CLEAR_LOG", "Log cleared")

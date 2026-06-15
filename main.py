@@ -27,7 +27,7 @@ from app.services import rawpanel as rawpanel_svc
 from app.services.maintenance import nightly_event_prune, run_scheduler
 from app.routes import auth, cameras, inventory, scenes, system, discovery, bmd, routing, monitoring
 from app.routes import health as health_router
-from app.routes.auth import require_auth, require_admin, seed_admin_user
+from app.routes.auth import require_auth, require_admin, require_page, seed_admin_user
 
 
 @asynccontextmanager
@@ -130,17 +130,16 @@ app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 app.include_router(auth.router)          # /login, /logout — must stay public
 
 # ── Auth: protected API routers ───────────────────────────────────────────────
-_auth  = [Depends(require_auth)]
-_admin = [Depends(require_admin)]
+_auth = [Depends(require_auth)]
 
 app.include_router(cameras.router,    dependencies=_auth)
-app.include_router(inventory.router,  dependencies=_auth)   # per-route _admin on writes
-app.include_router(scenes.router,     dependencies=_admin)  # scene write ops are admin-only
-app.include_router(system.router,     dependencies=_auth)   # per-route _admin on admin pages
-app.include_router(discovery.router,  dependencies=_admin)  # all discovery is admin-only
-app.include_router(bmd.router,        dependencies=_admin)  # BMD control is admin-only
-app.include_router(routing.router,    dependencies=_auth)   # read ok; settings PUT is admin (own dep)
-app.include_router(monitoring.router, dependencies=_auth)
+app.include_router(inventory.router,  dependencies=_auth)   # per-route require_page("edit_csv") on writes
+app.include_router(scenes.router,     dependencies=[Depends(require_page("scene_settings"))])
+app.include_router(system.router,     dependencies=_auth)   # per-route require_page / require_admin on pages
+app.include_router(discovery.router,  dependencies=[Depends(require_page("discovery"))])
+app.include_router(bmd.router,        dependencies=[Depends(require_page("bmd"))])
+app.include_router(routing.router,    dependencies=[Depends(require_page("routing"))])
+app.include_router(monitoring.router, dependencies=[Depends(require_page("monitoring"))])
 # /health and /metrics must stay public (Docker healthcheck + Prometheus scraper).
 # auth on /api/system/backup is applied directly in health.py.
 app.include_router(health_router.router)

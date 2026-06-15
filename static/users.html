@@ -13,6 +13,14 @@
   </script>
   <link rel="stylesheet" href="/static/css/tokens.css"/>
   <link rel="stylesheet" href="/static/css/app.css"/>
+  <style>
+    .page-grid { display:flex; flex-wrap:wrap; gap:0.35rem 0.75rem; margin-top:0.5rem; }
+    .page-chip { display:flex; align-items:center; gap:0.3rem; font-size:0.78rem;
+                 background:var(--surface-2); border:1px solid var(--border);
+                 border-radius:5px; padding:0.2rem 0.5rem; cursor:pointer; }
+    .page-chip input[type=checkbox] { cursor:pointer; accent-color:var(--primary,#3b82f6); }
+    .page-chip.active { border-color:var(--primary,#3b82f6); background:color-mix(in srgb,var(--primary,#3b82f6) 12%,transparent); }
+  </style>
   <script type="module">
     import { setupDarkMode, toggleDarkMode } from '/static/theme.js';
     setupDarkMode();
@@ -26,15 +34,15 @@
     <span class="nav-brand-dot"></span>CCD
   </a>
   <div class="nav-links">
-    <a href="/" class="nav-link">Dashboard</a>
-    <a href="/heatmap" class="nav-link">Heatmap</a>
-    <a href="/snapshots" class="nav-link">Snapshots</a>
-    <a href="/camera_settings" class="nav-link">Panasonic PTZ</a>
-    <a href="/edit_csv" class="nav-link">Settings</a>
-    <a href="/static/scene_settings.html" class="nav-link">Scenes</a>
-    <a href="/discovery" class="nav-link">Discovery</a>
-    <a href="/monitoring" class="nav-link">Monitoring</a>
-    <a href="/bmd" class="nav-link">BMD</a>
+    <a href="/" class="nav-link" data-page="dashboard">Dashboard</a>
+    <a href="/heatmap" class="nav-link" data-page="heatmap">Heatmap</a>
+    <a href="/snapshots" class="nav-link" data-page="snapshots">Snapshots</a>
+    <a href="/camera_settings" class="nav-link" data-page="camera_settings">Panasonic PTZ</a>
+    <a href="/edit_csv" class="nav-link" data-page="edit_csv">Settings</a>
+    <a href="/scene_settings" class="nav-link" data-page="scene_settings">Scenes</a>
+    <a href="/discovery" class="nav-link" data-page="discovery">Discovery</a>
+    <a href="/monitoring" class="nav-link" data-page="monitoring">Monitoring</a>
+    <a href="/bmd" class="nav-link" data-page="bmd">BMD</a>
     <a href="/users" class="nav-link active">Users</a>
   </div>
   <div class="nav-actions">
@@ -44,9 +52,7 @@
 </nav>
 
 <div class="ccd-page">
-  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:1.25rem;">
-    <h2 style="margin:0;font-size:1.1rem;font-weight:600;">User Management</h2>
-  </div>
+  <h2 style="margin:0 0 1.25rem;font-size:1.1rem;font-weight:600;">User Management</h2>
 
   <!-- Add user form -->
   <div class="ccd-card" style="margin-bottom:1.5rem;">
@@ -64,7 +70,7 @@
       </div>
       <div style="display:flex;flex-direction:column;gap:0.3rem;">
         <label style="font-size:0.8rem;color:var(--text-dim);">Role</label>
-        <select id="newRole"
+        <select id="newRole" onchange="toggleNewPagePicker()"
           style="background:var(--surface-2);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:0.4rem 0.6rem;font-size:0.85rem;">
           <option value="user">user</option>
           <option value="admin">admin</option>
@@ -72,66 +78,137 @@
       </div>
       <button class="btn btn-primary" onclick="createUser()">Add User</button>
     </div>
+
+    <!-- Page picker for new non-admin users -->
+    <div id="newPagePicker" style="margin-top:0.9rem;">
+      <div style="font-size:0.8rem;color:var(--text-dim);margin-bottom:0.35rem;">Pages this user can access:</div>
+      <div id="newPageChips" class="page-grid"></div>
+    </div>
+
     <div id="createStatus" style="margin-top:0.6rem;font-size:0.82rem;"></div>
   </div>
 
   <!-- Users table -->
   <div class="ccd-card">
     <div class="ccd-card-header" style="margin-bottom:1rem;">Users</div>
-    <table style="width:100%;border-collapse:collapse;">
-      <thead>
-        <tr style="font-size:0.8rem;color:var(--text-dim);border-bottom:1px solid var(--border);">
-          <th style="text-align:left;padding:0.4rem 0.6rem;">Username</th>
-          <th style="text-align:left;padding:0.4rem 0.6rem;">Role</th>
-          <th style="text-align:left;padding:0.4rem 0.6rem;">New Password</th>
-          <th style="text-align:left;padding:0.4rem 0.6rem;">Actions</th>
-        </tr>
-      </thead>
-      <tbody id="userTableBody"></tbody>
-    </table>
+    <div id="userList"></div>
   </div>
 </div>
 
 <script>
+  let _allPages = [];   // [{id, label}, ...]
   let _currentUser = null;
+
+  async function init() {
+    const [meRes, pagesRes] = await Promise.all([
+      fetch('/api/me'),
+      fetch('/api/pages'),
+    ]);
+    const me    = await meRes.json();
+    _allPages   = pagesRes.ok ? await pagesRes.json() : [];
+    _currentUser = me.user;
+    _buildNewPageChips();
+    await loadUsers();
+  }
+
+  // ── New user page picker ──────────────────────────────────────────────────
+
+  function _buildNewPageChips() {
+    const container = document.getElementById('newPageChips');
+    const defaultPages = new Set(['dashboard', 'heatmap', 'monitoring']);
+    container.innerHTML = _allPages.map(p => `
+      <label class="page-chip ${defaultPages.has(p.id) ? 'active' : ''}" id="chip-new-${p.id}">
+        <input type="checkbox" value="${p.id}" ${defaultPages.has(p.id) ? 'checked' : ''}
+               onchange="_updateChip('chip-new-${p.id}', this.checked)"/>
+        ${p.label}
+      </label>
+    `).join('');
+  }
+
+  function _updateChip(chipId, checked) {
+    document.getElementById(chipId)?.classList.toggle('active', checked);
+  }
+
+  function _getNewPageSelection() {
+    return [...document.querySelectorAll('#newPageChips input[type=checkbox]:checked')].map(cb => cb.value);
+  }
+
+  function toggleNewPagePicker() {
+    const role = document.getElementById('newRole').value;
+    document.getElementById('newPagePicker').style.display = role === 'admin' ? 'none' : '';
+  }
+
+  // ── User list ─────────────────────────────────────────────────────────────
 
   async function loadUsers() {
     const res = await fetch('/api/users');
-    if (!res.ok) { document.getElementById('userTableBody').innerHTML = '<tr><td colspan="4" style="padding:1rem;color:var(--text-dim);">Access denied</td></tr>'; return; }
+    if (!res.ok) {
+      document.getElementById('userList').innerHTML =
+        '<p style="color:var(--text-dim);padding:0.5rem">Access denied</p>';
+      return;
+    }
     const users = await res.json();
-    const tbody = document.getElementById('userTableBody');
-    tbody.innerHTML = users.map(u => `
-      <tr data-id="${u.id}" style="border-bottom:1px solid var(--border);font-size:0.875rem;">
-        <td style="padding:0.5rem 0.6rem;">${u.username}</td>
-        <td style="padding:0.5rem 0.6rem;">
+    const container = document.getElementById('userList');
+    container.innerHTML = users.map(u => _renderUser(u)).join('');
+  }
+
+  function _renderUser(u) {
+    const allowedSet = new Set(u.allowed_pages || []);
+    const pageChips = u.role === 'admin'
+      ? '<span style="font-size:0.8rem;color:var(--text-dim);">Full access (admin)</span>'
+      : _allPages.map(p => `
+          <label class="page-chip ${allowedSet.has(p.id) ? 'active' : ''}" id="chip-${u.id}-${p.id}">
+            <input type="checkbox" value="${p.id}" ${allowedSet.has(p.id) ? 'checked' : ''}
+                   onchange="_updateChip('chip-${u.id}-${p.id}', this.checked); savePages(${u.id})"/>
+            ${p.label}
+          </label>
+        `).join('');
+
+    const isSelf = u.username === _currentUser;
+    return `
+      <div style="border-bottom:1px solid var(--border);padding:0.9rem 0;" data-userid="${u.id}">
+        <div style="display:flex;align-items:center;gap:1rem;flex-wrap:wrap;">
+          <div style="font-weight:600;font-size:0.9rem;min-width:120px;">${u.username}</div>
           <select onchange="updateRole(${u.id}, this.value)"
             style="background:var(--surface-2);border:1px solid var(--border);color:var(--text);border-radius:5px;padding:0.2rem 0.4rem;font-size:0.82rem;">
             <option value="user" ${u.role === 'user' ? 'selected' : ''}>user</option>
             <option value="admin" ${u.role === 'admin' ? 'selected' : ''}>admin</option>
           </select>
-        </td>
-        <td style="padding:0.5rem 0.6rem;">
-          <input id="pwd-${u.id}" type="password" placeholder="new password"
-            style="background:var(--surface-2);border:1px solid var(--border);color:var(--text);border-radius:5px;padding:0.25rem 0.5rem;font-size:0.82rem;width:150px;"/>
-          <button class="btn btn-neutral btn-sm" onclick="updatePassword(${u.id})" style="margin-left:0.3rem;">Set</button>
-        </td>
-        <td style="padding:0.5rem 0.6rem;">
-          ${u.username !== _currentUser ? `<button class="btn btn-danger btn-sm" onclick="deleteUser(${u.id}, '${u.username}')">Delete</button>` : '<span style="font-size:0.75rem;color:var(--text-muted);">(you)</span>'}
-        </td>
-      </tr>
-    `).join('');
+          <div style="display:flex;gap:0.3rem;align-items:center;">
+            <input id="pwd-${u.id}" type="password" placeholder="new password"
+              style="background:var(--surface-2);border:1px solid var(--border);color:var(--text);border-radius:5px;padding:0.25rem 0.5rem;font-size:0.82rem;width:140px;"/>
+            <button class="btn btn-neutral btn-sm" onclick="updatePassword(${u.id})">Set</button>
+          </div>
+          ${isSelf
+            ? '<span style="font-size:0.75rem;color:var(--text-muted);">(you)</span>'
+            : `<button class="btn btn-danger btn-sm" onclick="deleteUser(${u.id}, '${u.username}')">Delete</button>`}
+        </div>
+        ${u.role !== 'admin' ? `
+          <div style="margin-top:0.5rem;">
+            <div style="font-size:0.78rem;color:var(--text-dim);margin-bottom:0.3rem;">Accessible pages:</div>
+            <div class="page-grid" id="pages-${u.id}">${pageChips}</div>
+          </div>` : ''}
+      </div>
+    `;
   }
+
+  // ── Actions ───────────────────────────────────────────────────────────────
 
   async function createUser() {
     const username = document.getElementById('newUsername').value.trim();
     const password = document.getElementById('newPassword').value;
     const role     = document.getElementById('newRole').value;
     const status   = document.getElementById('createStatus');
-    if (!username || !password) { status.style.color = 'var(--danger)'; status.textContent = 'Username and password are required.'; return; }
+    if (!username || !password) {
+      status.style.color = 'var(--danger)';
+      status.textContent = 'Username and password are required.';
+      return;
+    }
+    const allowed_pages = role === 'admin' ? [] : _getNewPageSelection();
     const res = await fetch('/api/users', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({ username, password, role }),
+      body: JSON.stringify({ username, password, role, allowed_pages }),
     });
     const d = await res.json();
     if (res.ok) {
@@ -139,6 +216,7 @@
       status.textContent = `User "${username}" created.`;
       document.getElementById('newUsername').value = '';
       document.getElementById('newPassword').value = '';
+      _buildNewPageChips();
       await loadUsers();
     } else {
       status.style.color = 'var(--danger)';
@@ -155,8 +233,17 @@
     if (!res.ok) {
       const d = await res.json();
       alert(d.detail || 'Failed to update role.');
-      await loadUsers();
     }
+    await loadUsers();
+  }
+
+  async function savePages(id) {
+    const checked = [...document.querySelectorAll(`#pages-${id} input[type=checkbox]:checked`)].map(cb => cb.value);
+    await fetch(`/api/users/${id}`, {
+      method: 'PUT',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ allowed_pages: checked }),
+    });
   }
 
   async function updatePassword(id) {
@@ -188,11 +275,7 @@
     }
   }
 
-  (async () => {
-    const me = await fetch('/api/me').then(r => r.json()).catch(() => ({}));
-    _currentUser = me.user;
-    await loadUsers();
-  })();
+  init();
 </script>
 <script src="/static/nav.js"></script>
 </body>

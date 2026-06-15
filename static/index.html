@@ -40,7 +40,7 @@
     <a href="/snapshots" class="nav-link">Snapshots</a>
     <a href="/camera_settings" class="nav-link">Panasonic PTZ</a>
     <a href="/edit_csv" class="nav-link">Settings</a>
-    <a href="/static/scene_settings.html" class="nav-link">Scenes</a>
+    <a href="/scene_settings" class="nav-link">Scenes</a>
     <a href="/discovery" class="nav-link">Discovery</a>
     <a href="/monitoring" class="nav-link">Monitoring</a>
     <a href="/bmd" class="nav-link">BMD</a>
@@ -521,12 +521,13 @@
     ws.onmessage = e => { try { const m = JSON.parse(e.data); if (m.type === 'status') updateCameraStatus(m.data); } catch{} };
     ws.onclose = () => setTimeout(() => { const w = new WebSocket("ws://" + window.location.host + "/ws/status"); w.onmessage = ws.onmessage; }, 3000);
 
-    // Show/hide admin-only UI elements once nav.js resolves the role
+    // Show/hide role-gated UI elements once nav.js resolves role + allowed_pages
     document.addEventListener('ccd:role', e => {
-      const isAdmin = e.detail === 'admin';
+      const isAdmin = e.detail.role === 'admin';
+      const hasEditCsv = isAdmin || (e.detail.pages || []).includes('edit_csv');
       const adminToolbar = document.getElementById('adminToolbar');
       const clearLogBtn  = document.getElementById('clearLogBtn');
-      if (adminToolbar) adminToolbar.style.display = isAdmin ? 'contents' : 'none';
+      if (adminToolbar) adminToolbar.style.display = hasEditCsv ? 'contents' : 'none';
       if (clearLogBtn)  clearLogBtn.style.display  = isAdmin ? '' : 'none';
     });
 

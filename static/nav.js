@@ -4,21 +4,28 @@
  * Expects a <span id="currentUser"></span> in the nav-actions div.
  *
  * Roles:
- *   admin — full access; username links to /users (user management page)
- *   user  — dashboard, heatmap, monitoring only; admin nav links are hidden
+ *   admin        — full access; username links to /users (user management page)
+ *   user         — only sees pages listed in allowed_pages from /api/me
+ *
+ * Nav links are hidden if their page_id is not in the user's allowed_pages list.
+ * Each <a> in .nav-links should carry a data-page attribute matching a page_id,
+ * or it will always be visible.
  */
 
-// Nav links that are only visible to admins.
-const _ADMIN_PATHS = new Set([
-  '/camera_settings',
-  '/edit_csv',
-  '/discovery',
-  '/routing',
-  '/bmd',
-]);
-const _ADMIN_STATIC_PATHS = new Set([
-  '/static/scene_settings.html',
-]);
+// Maps nav link pathnames (and known static paths) to page_id values.
+// If a pathname matches a page_id key, the link is hidden when that page
+// is not in the user's allowed_pages.
+const _PATH_TO_PAGE = {
+  '/camera_settings':              'camera_settings',
+  '/edit_csv':                     'edit_csv',
+  '/scene_settings':               'scene_settings',
+  '/discovery':                    'discovery',
+  '/routing':                      'routing',
+  '/bmd':                          'bmd',
+  '/heatmap':                      'heatmap',
+  '/snapshots':                    'snapshots',
+  '/monitoring':                   'monitoring',
+};
 
 (async function initNav() {
   const el = document.getElementById("currentUser");
@@ -37,11 +44,12 @@ const _ADMIN_STATIC_PATHS = new Set([
         el.innerHTML =
           `<span class="nav-user-info">${data.user}</span>` +
           `<button class="nav-btn-sm" onclick="ccdLogout()">Logout</button>`;
-        _hideAdminNavLinks();
+        _applyPageVisibility(data.allowed_pages || []);
       }
-      // Expose role globally so pages can gate their own UI
+      // Expose role and allowed_pages globally so pages can gate their own UI
       window.CCD_ROLE = data.role;
-      document.dispatchEvent(new CustomEvent('ccd:role', { detail: data.role }));
+      window.CCD_PAGES = data.allowed_pages || [];
+      document.dispatchEvent(new CustomEvent('ccd:role', { detail: { role: data.role, pages: data.allowed_pages || [] } }));
     } else {
       const next = encodeURIComponent(location.pathname + location.search);
       el.innerHTML =
@@ -53,11 +61,13 @@ const _ADMIN_STATIC_PATHS = new Set([
 })();
 
 
-function _hideAdminNavLinks() {
+function _applyPageVisibility(allowedPages) {
+  const allowed = new Set(allowedPages);
   document.querySelectorAll('.nav-links .nav-link').forEach(link => {
     try {
       const url = new URL(link.href, location.origin);
-      if (_ADMIN_PATHS.has(url.pathname) || _ADMIN_STATIC_PATHS.has(url.pathname)) {
+      const pageId = _PATH_TO_PAGE[url.pathname];
+      if (pageId && !allowed.has(pageId)) {
         link.style.display = 'none';
       }
     } catch {}
