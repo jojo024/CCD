@@ -333,6 +333,37 @@ def fleet_summary(period: str = Query(default="24h")):
     }
 
 
+# ── Panasonic error status ────────────────────────────────────────────────────
+
+@router.get("/errors")
+def camera_errors():
+    """
+    Return the latest #RER error status for every Panasonic camera in the fleet.
+    Polled in the background every 60s; only cameras that have been queried at
+    least once will appear.  error_code "00" means no error since last power-on.
+    """
+    rows = []
+    for loc, cams in state.location_map.items():
+        for cam in cams:
+            if cam.get("camera_type", "panasonic") != "panasonic":
+                continue
+            ip = cam["url"]
+            cached = state.camera_error_cache.get(ip)
+            rows.append({
+                "ip": ip,
+                "number": cam.get("number", ""),
+                "name": cam.get("name", ""),
+                "location": loc,
+                "online": state.camera_status_cache.get(ip, {}).get("status") == "online",
+                "error_code": cached["code"] if cached else None,
+                "error_label": cached["label"] if cached else None,
+                "is_error": cached is not None and cached["code"] != "00",
+                "ts": cached["ts"] if cached else None,
+            })
+    rows.sort(key=lambda r: (not r["is_error"], r["location"], r["number"]))
+    return rows
+
+
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
 def _fmt_duration(seconds: float) -> str:

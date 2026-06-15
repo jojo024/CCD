@@ -7,8 +7,11 @@ location_map: dict = {}
 # Ping cache: ip -> (status_str, timestamp, latency_ms)
 status_cache: dict = {}
 
-# Live status: ip -> {"status": str, "latency": int|None}
+# Live status: ip -> {"status": str, "latency": int|None, "error_code"?: str, "error_label"?: str}
 camera_status_cache: dict = {}
+
+# Latest Panasonic error status: ip -> {"code": str, "label": str, "ts": float}
+camera_error_cache: dict = {}
 
 # Model/version info: ip -> {"model", "title", "version", "format", "timestamp"}
 camera_info_cache: dict = {}

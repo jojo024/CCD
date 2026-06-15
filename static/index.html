@@ -53,6 +53,16 @@
 
 <div class="ccd-page">
 
+  <!-- Camera error notification banner (hidden until a Panasonic error is detected) -->
+  <div id="errorBanner" style="display:none;background:rgba(239,68,68,.12);border:1px solid rgba(239,68,68,.4);
+       border-radius:8px;padding:0.6rem 1rem;margin-bottom:0.75rem;display:none;
+       font-size:0.85rem;color:var(--danger);">
+    <span id="errorBannerText"></span>
+    <a href="/monitoring" style="margin-left:0.75rem;font-size:0.8rem;color:inherit;text-decoration:underline;">View details</a>
+    <button onclick="document.getElementById('errorBanner').style.display='none'"
+      style="float:right;background:none;border:none;color:inherit;cursor:pointer;font-size:1rem;line-height:1;">&#x2715;</button>
+  </div>
+
   <!-- Stats row -->
   <div id="statsRow" style="display:flex;gap:0.75rem;flex-wrap:wrap;margin-bottom:1.25rem;"></div>
 
@@ -187,6 +197,27 @@
     }
     const total = fleetTotal || Object.keys(clientStatusCache).length;
     renderStats(online, total - online, total);
+
+    // Show error banner if any Panasonic camera has a non-00 error code
+    _updateErrorBanner();
+  }
+
+  function _updateErrorBanner() {
+    const errCams = Object.values(clientStatusCache).filter(
+      s => s.camera_type === 'panasonic' && s.error_code && s.error_code !== '00'
+    );
+    const banner   = document.getElementById('errorBanner');
+    const bannerTx = document.getElementById('errorBannerText');
+    if (!banner) return;
+    if (errCams.length === 0) {
+      banner.style.display = 'none';
+      return;
+    }
+    const summary = errCams.slice(0, 3).map(s =>
+      `Cam ${s.number || s.ip}: ${s.error_label || s.error_code}`
+    ).join(' · ');
+    bannerTx.textContent = `⚠ Camera error${errCams.length > 1 ? 's' : ''} detected — ${summary}${errCams.length > 3 ? ` + ${errCams.length - 3} more` : ''}`;
+    banner.style.display = 'block';
   }
 
   function renderStats(online, offline, total) {

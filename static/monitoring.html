@@ -84,6 +84,15 @@
 
   </div>
 
+  <!-- Panasonic error status -->
+  <div class="card" style="margin-bottom:1rem;">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.75rem;">
+      <div class="section-title" style="margin-bottom:0;">Panasonic Camera Error Status</div>
+      <button class="btn btn-ghost btn-sm" onclick="loadErrors()">↻ Refresh</button>
+    </div>
+    <div id="errorStatus"><div class="empty">Loading…</div></div>
+  </div>
+
   <!-- Event timeline -->
   <div class="card">
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.75rem;">
@@ -236,11 +245,44 @@ async function loadTimeline() {
   </div>`;
 }
 
+async function loadErrors() {
+  const el = document.getElementById('errorStatus');
+  const r = await authedFetch('/api/monitoring/errors');
+  if (!r.ok) { el.innerHTML = '<div class="empty">Failed to load</div>'; return; }
+  const rows = await r.json();
+  if (!rows.length) { el.innerHTML = '<div class="empty">No Panasonic cameras in inventory</div>'; return; }
+  const errors = rows.filter(r => r.is_error);
+  el.innerHTML = `
+    <div style="font-size:0.8rem;color:var(--text-muted);margin-bottom:0.6rem;">
+      ${errors.length === 0
+        ? '<span style="color:var(--success,#4ade80);">&#10003; All cameras normal</span>'
+        : `<span style="color:var(--danger);">&#9888; ${errors.length} camera${errors.length > 1 ? 's' : ''} with active error</span>`}
+      &nbsp;·&nbsp; ${rows.filter(r => r.error_code !== null).length} of ${rows.length} cameras queried
+    </div>
+    <table class="mt">
+      <thead><tr>
+        <th>#</th><th>Name</th><th>Location</th><th>Status</th><th>Error Code</th><th>Description</th>
+      </tr></thead>
+      <tbody>
+        ${rows.map(r => `
+          <tr>
+            <td>${r.number}</td>
+            <td style="color:var(--text-dim)">${r.name || r.ip}</td>
+            <td style="color:var(--text-muted)">${r.location}</td>
+            <td><span style="color:${r.online ? 'var(--success,#4ade80)' : 'var(--danger)'};">${r.online ? 'online' : 'offline'}</span></td>
+            <td>${r.error_code !== null ? `<code style="font-size:0.82rem;">${r.error_code}</code>` : '<span style="color:var(--text-muted)">—</span>'}</td>
+            <td style="${r.is_error ? 'color:var(--danger);font-weight:600;' : 'color:var(--success,#4ade80);'}">${r.error_label || (r.error_code === null ? 'Not yet queried' : '—')}</td>
+          </tr>`).join('')}
+      </tbody>
+    </table>`;
+}
+
 function loadAll() {
   loadFleet();
   loadCurrentStatus();
   loadWorst();
   loadTimeline();
+  loadErrors();
 }
 
 window.addEventListener('DOMContentLoaded', () => {

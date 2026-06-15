@@ -19,6 +19,10 @@ from app.cameras import get_driver
 from app.config import CAMERA_STATUS_TTL, CAMERA_INFO_TTL, CAMERA_POLL_INTERVAL, FAILURE_THRESHOLD
 from app.log import log_event
 
+# Throttle: only re-fetch #RER error for a given IP if more than this many seconds have passed.
+_ERROR_POLL_TTL = 60.0
+_error_poll_ts: dict[str, float] = {}
+
 
 # ── Event persistence ─────────────────────────────────────────────────────────
 
@@ -180,23 +184,50 @@ async def async_camera_status() -> dict:
             await asyncio.sleep(_POLL_BATCH_DELAY)
 
     for ip, status, latency in results:
-        state.camera_status_cache[ip] = {"status": status, "latency": latency}
+        state.camera_status_cache.setdefault(ip, {}).update({"status": status, "latency": latency})
+
+    # Fetch #RER error for online Panasonic cameras (throttled to _ERROR_POLL_TTL)
+    from app.cameras.panasonic import get_rer_error
+    now_ts = _time.time()
+    error_targets = [
+        (cam["url"],)
+        for cams in state.location_map.values()
+        for cam in cams
+        if cam.get("camera_type", "panasonic") == "panasonic"
+        and state.camera_status_cache.get(cam["url"], {}).get("status") == "online"
+        and now_ts - _error_poll_ts.get(cam["url"], 0) > _ERROR_POLL_TTL
+    ]
+    if error_targets:
+        error_results = await asyncio.gather(
+            *[get_rer_error(ip) for (ip,) in error_targets],
+            return_exceptions=True,
+        )
+        for (ip,), result in zip(error_targets, error_results):
+            if isinstance(result, Exception) or result == (None, None):
+                continue
+            code, label = result
+            _error_poll_ts[ip] = now_ts
+            state.camera_error_cache[ip] = {"code": code, "label": label, "ts": now_ts}
+            state.camera_status_cache.setdefault(ip, {}).update({"error_code": code, "error_label": label})
 
     # Build full status payload
     status_data: dict = {}
     for loc, cams in state.location_map.items():
         for cam in cams:
             ip = cam["url"]
+            cached = state.camera_status_cache.get(ip, {})
             status_data[ip] = {
                 "ip": ip,
                 "number": cam["number"],
                 "location": loc,
-                "status": state.camera_status_cache.get(ip, {}).get("status", "offline"),
-                "latency": state.camera_status_cache.get(ip, {}).get("latency"),
+                "status": cached.get("status", "offline"),
+                "latency": cached.get("latency"),
                 "camera_type": cam.get("camera_type", "panasonic"),
                 "format": cam.get("format", ""),
                 "model": cam.get("model", ""),
                 "version": cam.get("version", ""),
+                "error_code": cached.get("error_code"),
+                "error_label": cached.get("error_label"),
             }
 
     # Detect transitions and handle side-effects (A, C)
@@ -264,7 +295,7 @@ async def fast_recovery_poll() -> None:
         results = await asyncio.gather(*tasks)
 
         for ip, status, latency in results:
-            state.camera_status_cache[ip] = {"status": status, "latency": latency}
+            state.camera_status_cache.setdefault(ip, {}).update({"status": status, "latency": latency})
 
         # Detect recoveries and update broadcast
         changed: dict = {}

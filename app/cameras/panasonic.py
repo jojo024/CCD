@@ -23,6 +23,70 @@ from app.cameras.base import CameraDriver, CameraInfo
 from app.log import logger
 
 
+# Panasonic #RER error code table — response format: rER[XX] where XX is 2 hex digits.
+# Source: Panasonic PTZ Camera protocol specification, Maintenance section.
+_RER_ERRORS: dict[str, str] = {
+    "00": "Normal",
+    "03": "Motor Driver Error",
+    "04": "Pan Sensor Error",
+    "05": "Tilt Sensor Error",
+    "06": "Controller RX Overrun Error",
+    "07": "Controller RX Framing Error",
+    "08": "Network RX Overrun Error",
+    "09": "Network RX Framing Error",
+    "17": "Controller RX Command Buffer Overflow",
+    "19": "Network RX Command Buffer Overflow",
+    "21": "System Error",
+    "22": "Spec Limit Over",
+    "23": "FPGA Config Error",
+    "24": "NET Life-monitoring Error",
+    "25": "BE Life-monitoring Error",
+    "26": "IF/BE UART Buffer Overflow",
+    "28": "IF/BE UART Framing Error",
+    "29": "IF/BE UART Buffer Overflow",
+    "31": "CAM Life-monitoring Error",
+    "32": "Fan 1 Error",
+    "33": "Fan 2 Error",
+    "36": "High Temperature Error",
+    "40": "Low Temperature Error",
+    "41": "Temperature Sensor Error",
+    "42": "Lens Initialize Error",
+    "50": "PT Initialize Error",
+    "52": "MR Level Error",
+    "53": "MR Offset Error",
+    "54": "Origin Offset Error",
+    "55": "Angle MR Sensor Error",
+    "56": "Angle MR Sensor Error",
+}
+
+
+async def get_rer_error(ip: str) -> tuple[str, str] | tuple[None, None]:
+    """
+    Query Panasonic camera for its most recent error via the #RER PTZ command.
+
+    Returns (hex_code, label) e.g. ("00", "Normal") or ("32", "Fan 1 Error").
+    Returns (None, None) on timeout or connection failure so callers can skip.
+
+    Note: the camera only reports errors that occurred since last power-on.
+    rER00 means no error has occurred in the current session.
+    """
+    url = f"http://{ip}/cgi-bin/aw_ptz?cmd=%23RER&res=1"
+    try:
+        async with aiohttp.ClientSession() as session:
+            async with session.get(url, timeout=aiohttp.ClientTimeout(total=2)) as r:
+                if r.status != 200:
+                    return None, None
+                text = (await r.text()).strip()
+                # Expected: "rER00", "rER03", etc. (prefix "rER" + 2 hex chars)
+                if len(text) >= 5 and text[:3].lower() == "rer":
+                    code = text[3:5].upper()
+                    label = _RER_ERRORS.get(code, f"Unknown error ({code})")
+                    return code, label
+    except Exception:
+        pass
+    return None, None
+
+
 class PanasonicDriver(CameraDriver):
 
     # ------------------------------------------------------------------ ping
