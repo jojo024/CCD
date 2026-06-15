@@ -21,7 +21,7 @@ Endpoints:
 import os
 import io
 import csv as csv_lib
-from fastapi import APIRouter, HTTPException, UploadFile, File
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
 from fastapi.responses import FileResponse, Response, JSONResponse
 from pydantic import BaseModel, field_validator
 from sqlalchemy import cast, Integer
@@ -32,10 +32,12 @@ from app.db import get_session
 from app.db_models import Camera, CAM_TYPE_TO_DRIVER
 from app.log import log_event, logger
 import app.state as _state
+from app.routes.auth import require_admin
 from app.services.inventory import import_csv_to_db, load_from_db, export_db_to_csv
 from app.services.status import update_models
 
 router = APIRouter()
+_admin = [Depends(require_admin)]
 
 
 def _invalidate_camera(ip: str, camera_type: str, model_hint: str) -> None:
@@ -97,7 +99,7 @@ def list_cameras():
         ]
 
 
-@router.post("/api/cameras", status_code=201)
+@router.post("/api/cameras", status_code=201, dependencies=_admin)
 def create_camera(payload: CameraPayload):
     with get_session() as session:
         existing = session.exec(select(Camera).where(Camera.ip == payload.ip)).first()
@@ -115,7 +117,7 @@ def create_camera(payload: CameraPayload):
     return {"id": cam_id, "status": "created"}
 
 
-@router.put("/api/cameras/{camera_id}")
+@router.put("/api/cameras/{camera_id}", dependencies=_admin)
 def update_camera(camera_id: int, payload: CameraPayload):
     with get_session() as session:
         cam = session.get(Camera, camera_id)
@@ -136,7 +138,7 @@ def update_camera(camera_id: int, payload: CameraPayload):
     return {"status": "updated"}
 
 
-@router.delete("/api/cameras")
+@router.delete("/api/cameras", dependencies=_admin)
 def delete_all_cameras():
     with get_session() as session:
         cameras = session.exec(select(Camera)).all()
@@ -149,7 +151,7 @@ def delete_all_cameras():
     return {"status": "deleted", "total": deleted}
 
 
-@router.delete("/api/cameras/{camera_id}")
+@router.delete("/api/cameras/{camera_id}", dependencies=_admin)
 def delete_camera(camera_id: int):
     with get_session() as session:
         cam = session.get(Camera, camera_id)
@@ -165,7 +167,7 @@ def delete_camera(camera_id: int):
     return {"status": "deleted"}
 
 
-@router.post("/api/cameras/{camera_id}/detect")
+@router.post("/api/cameras/{camera_id}/detect", dependencies=_admin)
 async def detect_camera(camera_id: int):
     """Probe the camera at its IP and auto-detect its type. Updates DB and location_map."""
     with get_session() as session:
@@ -190,7 +192,7 @@ async def detect_camera(camera_id: int):
     return {"status": "detected", "ip": ip, "camera_type": camera_type, "model_hint": model_hint}
 
 
-@router.post("/api/cameras/renumber")
+@router.post("/api/cameras/renumber", dependencies=_admin)
 def renumber_cameras():
     """Assign sequential numbers 1, 2, 3… to all cameras ordered by location then current number."""
     with get_session() as session:
@@ -210,7 +212,7 @@ def renumber_cameras():
 # CSV import / export  (convenience only — DB is the source of truth)
 # ────────────────────────────────────────────────────────────────────────────
 
-@router.post("/upload_csv")
+@router.post("/upload_csv", dependencies=_admin)
 async def upload_csv(file: UploadFile = File(...), replace: bool = False):
     """Parse a CSV in memory and upsert (or replace) cameras in the DB.
 
@@ -279,7 +281,7 @@ async def upload_csv(file: UploadFile = File(...), replace: bool = False):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.get("/get_csv")
+@router.get("/get_csv", dependencies=_admin)
 def get_csv():
     """Export the current DB inventory as a downloadable CSV."""
     return Response(
@@ -296,6 +298,6 @@ def get_csv():
 # Editor UI
 # ────────────────────────────────────────────────────────────────────────────
 
-@router.get("/edit_csv")
+@router.get("/edit_csv", dependencies=_admin)
 async def serve_edit_csv():
     return FileResponse(os.path.join(STATIC_DIR, "edit.html"))

@@ -2,7 +2,23 @@
  * Shared nav auth widget and fetch helper for all CCD pages.
  * Include as a plain <script src="/static/nav.js"></script> — no module needed.
  * Expects a <span id="currentUser"></span> in the nav-actions div.
+ *
+ * Roles:
+ *   admin — full access; username links to /users (user management page)
+ *   user  — dashboard, heatmap, monitoring only; admin nav links are hidden
  */
+
+// Nav links that are only visible to admins.
+const _ADMIN_PATHS = new Set([
+  '/camera_settings',
+  '/edit_csv',
+  '/discovery',
+  '/routing',
+  '/bmd',
+]);
+const _ADMIN_STATIC_PATHS = new Set([
+  '/static/scene_settings.html',
+]);
 
 (async function initNav() {
   const el = document.getElementById("currentUser");
@@ -13,9 +29,19 @@
     const data = await res.json();
 
     if (data.user) {
-      el.innerHTML =
-        `<span class="nav-user-info">${data.user}</span>` +
-        `<button class="nav-btn-sm" onclick="ccdLogout()">Logout</button>`;
+      if (data.role === 'admin') {
+        el.innerHTML =
+          `<a class="nav-user-info" href="/users" style="color:inherit;text-decoration:none;" title="User management">${data.user}</a>` +
+          `<button class="nav-btn-sm" onclick="ccdLogout()">Logout</button>`;
+      } else {
+        el.innerHTML =
+          `<span class="nav-user-info">${data.user}</span>` +
+          `<button class="nav-btn-sm" onclick="ccdLogout()">Logout</button>`;
+        _hideAdminNavLinks();
+      }
+      // Expose role globally so pages can gate their own UI
+      window.CCD_ROLE = data.role;
+      document.dispatchEvent(new CustomEvent('ccd:role', { detail: data.role }));
     } else {
       const next = encodeURIComponent(location.pathname + location.search);
       el.innerHTML =
@@ -25,6 +51,19 @@
     el.innerHTML = `<a class="nav-btn-sm" href="/login">Login</a>`;
   }
 })();
+
+
+function _hideAdminNavLinks() {
+  document.querySelectorAll('.nav-links .nav-link').forEach(link => {
+    try {
+      const url = new URL(link.href, location.origin);
+      if (_ADMIN_PATHS.has(url.pathname) || _ADMIN_STATIC_PATHS.has(url.pathname)) {
+        link.style.display = 'none';
+      }
+    } catch {}
+  });
+}
+
 
 window.ccdLogout = async function () {
   await fetch("/logout");

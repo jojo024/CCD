@@ -58,15 +58,16 @@
 
   <!-- Toolbar -->
   <div class="ccd-toolbar">
-    <label class="btn btn-primary" style="cursor:pointer;">
-      ↑ Upload CSV
-      <input type="file" id="fileInput" accept=".csv" style="display:none"/>
-    </label>
-    <button class="btn btn-neutral" onclick="downloadCSV()">↓ Download CSV</button>
-    <button class="btn btn-neutral" onclick="window.location='/edit_csv'">Edit CSV</button>
+    <span id="adminToolbar" style="display:contents;">
+      <label class="btn btn-primary" style="cursor:pointer;">
+        ↑ Upload CSV
+        <input type="file" id="fileInput" accept=".csv" style="display:none"/>
+      </label>
+      <button class="btn btn-neutral" onclick="downloadCSV()">↓ Download CSV</button>
+      <button class="btn btn-neutral" onclick="window.location='/edit_csv'">Edit CSV</button>
+    </span>
     <button class="btn btn-neutral" onclick="window.open('/view_log','_blank')">View Log</button>
     <button class="btn btn-neutral" onclick="window.location='/download_log'">↓ Log</button>
-    <button class="btn btn-danger btn-sm" onclick="clearLog()">Clear Log</button>
     <div style="flex:1"></div>
     <button class="btn btn-ghost btn-sm" onclick="expandAll()">Expand All</button>
     <button class="btn btn-ghost btn-sm" onclick="collapseAll()">Collapse All</button>
@@ -103,7 +104,10 @@
 
   <!-- Live log -->
   <div style="margin-top:1.5rem;">
-    <div class="ccd-card-header" style="margin-bottom:0.5rem;">Live System Log</div>
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.5rem;">
+      <div class="ccd-card-header">Live System Log</div>
+      <button id="clearLogBtn" class="btn btn-danger btn-sm" onclick="clearLog()" style="display:none;">Clear Log</button>
+    </div>
     <textarea id="logOutput" rows="12" class="ccd-log" style="width:100%;" readonly></textarea>
   </div>
 
@@ -516,6 +520,15 @@
     const ws = new WebSocket("ws://" + window.location.host + "/ws/status");
     ws.onmessage = e => { try { const m = JSON.parse(e.data); if (m.type === 'status') updateCameraStatus(m.data); } catch{} };
     ws.onclose = () => setTimeout(() => { const w = new WebSocket("ws://" + window.location.host + "/ws/status"); w.onmessage = ws.onmessage; }, 3000);
+
+    // Show/hide admin-only UI elements once nav.js resolves the role
+    document.addEventListener('ccd:role', e => {
+      const isAdmin = e.detail === 'admin';
+      const adminToolbar = document.getElementById('adminToolbar');
+      const clearLogBtn  = document.getElementById('clearLogBtn');
+      if (adminToolbar) adminToolbar.style.display = isAdmin ? 'contents' : 'none';
+      if (clearLogBtn)  clearLogBtn.style.display  = isAdmin ? '' : 'none';
+    });
 
     // Log WebSocket — auto-reconnects on close or error
     function connectLogWS() {

@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>CCD — User Management</title>
+  <link rel="icon" href="/static/AW-UE70.png" type="image/png"/>
+  <script>
+    (function(){
+      const light = localStorage.getItem('darkMode') === 'false';
+      if (light) document.documentElement.classList.add('light');
+    })();
+  </script>
+  <link rel="stylesheet" href="/static/css/tokens.css"/>
+  <link rel="stylesheet" href="/static/css/app.css"/>
+  <script type="module">
+    import { setupDarkMode, toggleDarkMode } from '/static/theme.js';
+    setupDarkMode();
+    window.toggleDarkMode = toggleDarkMode;
+  </script>
+</head>
+<body>
+
+<nav class="ccd-nav">
+  <a href="/" class="nav-brand">
+    <span class="nav-brand-dot"></span>CCD
+  </a>
+  <div class="nav-links">
+    <a href="/" class="nav-link">Dashboard</a>
+    <a href="/heatmap" class="nav-link">Heatmap</a>
+    <a href="/snapshots" class="nav-link">Snapshots</a>
+    <a href="/camera_settings" class="nav-link">Panasonic PTZ</a>
+    <a href="/edit_csv" class="nav-link">Settings</a>
+    <a href="/static/scene_settings.html" class="nav-link">Scenes</a>
+    <a href="/discovery" class="nav-link">Discovery</a>
+    <a href="/monitoring" class="nav-link">Monitoring</a>
+    <a href="/bmd" class="nav-link">BMD</a>
+    <a href="/users" class="nav-link active">Users</a>
+  </div>
+  <div class="nav-actions">
+    <span id="currentUser"></span>
+    <button class="nav-icon-btn" onclick="toggleDarkMode()" title="Toggle theme">☀️</button>
+  </div>
+</nav>
+
+<div class="ccd-page">
+  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:1.25rem;">
+    <h2 style="margin:0;font-size:1.1rem;font-weight:600;">User Management</h2>
+  </div>
+
+  <!-- Add user form -->
+  <div class="ccd-card" style="margin-bottom:1.5rem;">
+    <div class="ccd-card-header" style="margin-bottom:1rem;">Add User</div>
+    <div style="display:flex;gap:0.75rem;flex-wrap:wrap;align-items:flex-end;">
+      <div style="display:flex;flex-direction:column;gap:0.3rem;">
+        <label style="font-size:0.8rem;color:var(--text-dim);">Username</label>
+        <input id="newUsername" type="text" placeholder="username"
+          style="background:var(--surface-2);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:0.4rem 0.7rem;font-size:0.85rem;outline:none;width:180px;"/>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:0.3rem;">
+        <label style="font-size:0.8rem;color:var(--text-dim);">Password</label>
+        <input id="newPassword" type="password" placeholder="min 6 chars"
+          style="background:var(--surface-2);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:0.4rem 0.7rem;font-size:0.85rem;outline:none;width:180px;"/>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:0.3rem;">
+        <label style="font-size:0.8rem;color:var(--text-dim);">Role</label>
+        <select id="newRole"
+          style="background:var(--surface-2);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:0.4rem 0.6rem;font-size:0.85rem;">
+          <option value="user">user</option>
+          <option value="admin">admin</option>
+        </select>
+      </div>
+      <button class="btn btn-primary" onclick="createUser()">Add User</button>
+    </div>
+    <div id="createStatus" style="margin-top:0.6rem;font-size:0.82rem;"></div>
+  </div>
+
+  <!-- Users table -->
+  <div class="ccd-card">
+    <div class="ccd-card-header" style="margin-bottom:1rem;">Users</div>
+    <table style="width:100%;border-collapse:collapse;">
+      <thead>
+        <tr style="font-size:0.8rem;color:var(--text-dim);border-bottom:1px solid var(--border);">
+          <th style="text-align:left;padding:0.4rem 0.6rem;">Username</th>
+          <th style="text-align:left;padding:0.4rem 0.6rem;">Role</th>
+          <th style="text-align:left;padding:0.4rem 0.6rem;">New Password</th>
+          <th style="text-align:left;padding:0.4rem 0.6rem;">Actions</th>
+        </tr>
+      </thead>
+      <tbody id="userTableBody"></tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+  let _currentUser = null;
+
+  async function loadUsers() {
+    const res = await fetch('/api/users');
+    if (!res.ok) { document.getElementById('userTableBody').innerHTML = '<tr><td colspan="4" style="padding:1rem;color:var(--text-dim);">Access denied</td></tr>'; return; }
+    const users = await res.json();
+    const tbody = document.getElementById('userTableBody');
+    tbody.innerHTML = users.map(u => `
+      <tr data-id="${u.id}" style="border-bottom:1px solid var(--border);font-size:0.875rem;">
+        <td style="padding:0.5rem 0.6rem;">${u.username}</td>
+        <td style="padding:0.5rem 0.6rem;">
+          <select onchange="updateRole(${u.id}, this.value)"
+            style="background:var(--surface-2);border:1px solid var(--border);color:var(--text);border-radius:5px;padding:0.2rem 0.4rem;font-size:0.82rem;">
+            <option value="user" ${u.role === 'user' ? 'selected' : ''}>user</option>
+            <option value="admin" ${u.role === 'admin' ? 'selected' : ''}>admin</option>
+          </select>
+        </td>
+        <td style="padding:0.5rem 0.6rem;">
+          <input id="pwd-${u.id}" type="password" placeholder="new password"
+            style="background:var(--surface-2);border:1px solid var(--border);color:var(--text);border-radius:5px;padding:0.25rem 0.5rem;font-size:0.82rem;width:150px;"/>
+          <button class="btn btn-neutral btn-sm" onclick="updatePassword(${u.id})" style="margin-left:0.3rem;">Set</button>
+        </td>
+        <td style="padding:0.5rem 0.6rem;">
+          ${u.username !== _currentUser ? `<button class="btn btn-danger btn-sm" onclick="deleteUser(${u.id}, '${u.username}')">Delete</button>` : '<span style="font-size:0.75rem;color:var(--text-muted);">(you)</span>'}
+        </td>
+      </tr>
+    `).join('');
+  }
+
+  async function createUser() {
+    const username = document.getElementById('newUsername').value.trim();
+    const password = document.getElementById('newPassword').value;
+    const role     = document.getElementById('newRole').value;
+    const status   = document.getElementById('createStatus');
+    if (!username || !password) { status.style.color = 'var(--danger)'; status.textContent = 'Username and password are required.'; return; }
+    const res = await fetch('/api/users', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ username, password, role }),
+    });
+    const d = await res.json();
+    if (res.ok) {
+      status.style.color = 'var(--success, #4ade80)';
+      status.textContent = `User "${username}" created.`;
+      document.getElementById('newUsername').value = '';
+      document.getElementById('newPassword').value = '';
+      await loadUsers();
+    } else {
+      status.style.color = 'var(--danger)';
+      status.textContent = d.detail || 'Failed to create user.';
+    }
+  }
+
+  async function updateRole(id, role) {
+    const res = await fetch(`/api/users/${id}`, {
+      method: 'PUT',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ role }),
+    });
+    if (!res.ok) {
+      const d = await res.json();
+      alert(d.detail || 'Failed to update role.');
+      await loadUsers();
+    }
+  }
+
+  async function updatePassword(id) {
+    const input = document.getElementById(`pwd-${id}`);
+    const password = input.value;
+    if (!password) return;
+    const res = await fetch(`/api/users/${id}`, {
+      method: 'PUT',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ password }),
+    });
+    const d = await res.json();
+    if (res.ok) {
+      input.value = '';
+      input.placeholder = 'updated';
+    } else {
+      alert(d.detail || 'Failed to update password.');
+    }
+  }
+
+  async function deleteUser(id, username) {
+    if (!confirm(`Delete user "${username}"?`)) return;
+    const res = await fetch(`/api/users/${id}`, { method: 'DELETE' });
+    if (res.ok) {
+      await loadUsers();
+    } else {
+      const d = await res.json();
+      alert(d.detail || 'Failed to delete user.');
+    }
+  }
+
+  (async () => {
+    const me = await fetch('/api/me').then(r => r.json()).catch(() => ({}));
+    _currentUser = me.user;
+    await loadUsers();
+  })();
+</script>
+<script src="/static/nav.js"></script>
+</body>
+</html>

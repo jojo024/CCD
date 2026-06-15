@@ -27,7 +27,7 @@ from app.services import rawpanel as rawpanel_svc
 from app.services.maintenance import nightly_event_prune, run_scheduler
 from app.routes import auth, cameras, inventory, scenes, system, discovery, bmd, routing, monitoring
 from app.routes import health as health_router
-from app.routes.auth import require_auth
+from app.routes.auth import require_auth, require_admin, seed_admin_user
 
 
 @asynccontextmanager
@@ -42,6 +42,7 @@ async def lifespan(app: FastAPI):
             )
 
     init_db()                       # create tables if missing
+    seed_admin_user()               # ensure env-var admin exists in User table
 
     # Seed from CSV only on first run — once the DB has cameras it is the authority.
     # Use `POST /upload_csv` or the editor to modify the inventory after that.
@@ -129,15 +130,16 @@ app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 app.include_router(auth.router)          # /login, /logout — must stay public
 
 # ── Auth: protected API routers ───────────────────────────────────────────────
-_auth = [Depends(require_auth)]
+_auth  = [Depends(require_auth)]
+_admin = [Depends(require_admin)]
 
 app.include_router(cameras.router,    dependencies=_auth)
-app.include_router(inventory.router,  dependencies=_auth)
-app.include_router(scenes.router,     dependencies=_auth)
-app.include_router(system.router,     dependencies=_auth)
-app.include_router(discovery.router,  dependencies=_auth)
-app.include_router(bmd.router,        dependencies=_auth)
-app.include_router(routing.router,    dependencies=_auth)
+app.include_router(inventory.router,  dependencies=_auth)   # per-route _admin on writes
+app.include_router(scenes.router,     dependencies=_admin)  # scene write ops are admin-only
+app.include_router(system.router,     dependencies=_auth)   # per-route _admin on admin pages
+app.include_router(discovery.router,  dependencies=_admin)  # all discovery is admin-only
+app.include_router(bmd.router,        dependencies=_admin)  # BMD control is admin-only
+app.include_router(routing.router,    dependencies=_auth)   # read ok; settings PUT is admin (own dep)
 app.include_router(monitoring.router, dependencies=_auth)
 # /health and /metrics must stay public (Docker healthcheck + Prometheus scraper).
 # auth on /api/system/backup is applied directly in health.py.
@@ -153,6 +155,14 @@ async def _auth_redirect(request: Request, exc):
         next_url = request.url.path
         return RedirectResponse(f"/login?next={next_url}", status_code=302)
     return JSONResponse({"detail": getattr(exc, "detail", "Not authenticated")}, status_code=401)
+
+
+@app.exception_handler(403)
+async def _forbidden(request: Request, exc):
+    accept = request.headers.get("accept", "")
+    if "text/html" in accept:
+        return RedirectResponse("/", status_code=302)
+    return JSONResponse({"detail": getattr(exc, "detail", "Forbidden")}, status_code=403)
 
 
 @app.exception_handler(WebSocketDisconnect)

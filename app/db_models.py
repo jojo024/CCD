@@ -3,6 +3,14 @@ from typing import Optional
 from sqlmodel import Field, SQLModel
 
 
+class User(SQLModel, table=True):
+    """Application user — stores credentials and role for access control."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    username: str = Field(unique=True, index=True)
+    password_hash: str
+    role: str = Field(default="user")  # "admin" or "user"
+
+
 class AppSetting(SQLModel, table=True):
     """Key-value store for application settings (Technitium, discovery, etc.)."""
     key: str = Field(primary_key=True)
