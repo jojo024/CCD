@@ -154,15 +154,20 @@
 
   function _renderUser(u) {
     const allowedSet = new Set(u.allowed_pages || []);
-    const pageChips = u.role === 'admin'
-      ? '<span style="font-size:0.8rem;color:var(--text-dim);">Full access (admin)</span>'
-      : _allPages.map(p => `
-          <label class="page-chip ${allowedSet.has(p.id) ? 'active' : ''}" id="chip-${u.id}-${p.id}">
-            <input type="checkbox" value="${p.id}" ${allowedSet.has(p.id) ? 'checked' : ''}
-                   onchange="_updateChip('chip-${u.id}-${p.id}', this.checked); savePages(${u.id})"/>
-            ${p.label}
-          </label>
-        `).join('');
+    const isAdmin = u.role === 'admin';
+    const pageChips = _allPages.map(p => {
+      const checked = isAdmin || allowedSet.has(p.id);
+      const chipId = `chip-${u.id}-${p.id}`;
+      const onChange = isAdmin ? '' : `onchange="_updateChip('${chipId}', this.checked); savePages(${u.id})"`;
+      return `
+        <label class="page-chip ${checked ? 'active' : ''}" id="${chipId}" style="${isAdmin ? 'opacity:0.55;cursor:default;' : ''}">
+          <input type="checkbox" value="${p.id}" ${checked ? 'checked' : ''} ${isAdmin ? 'disabled' : ''} ${onChange}/>
+          ${p.label}
+        </label>`;
+    }).join('');
+    const pagesLabel = isAdmin
+      ? 'Page access (all pages — admin role cannot be restricted):'
+      : 'Page access:';
 
     const isSelf = u.username === _currentUser;
     return `
@@ -183,11 +188,10 @@
             ? '<span style="font-size:0.75rem;color:var(--text-muted);">(you)</span>'
             : `<button class="btn btn-danger btn-sm" onclick="deleteUser(${u.id}, '${u.username}')">Delete</button>`}
         </div>
-        ${u.role !== 'admin' ? `
-          <div style="margin-top:0.5rem;">
-            <div style="font-size:0.78rem;color:var(--text-dim);margin-bottom:0.3rem;">Accessible pages:</div>
-            <div class="page-grid" id="pages-${u.id}">${pageChips}</div>
-          </div>` : ''}
+        <div style="margin-top:0.5rem;">
+          <div style="font-size:0.78rem;color:var(--text-dim);margin-bottom:0.3rem;">${pagesLabel}</div>
+          <div class="page-grid" id="pages-${u.id}">${pageChips}</div>
+        </div>
       </div>
     `;
   }

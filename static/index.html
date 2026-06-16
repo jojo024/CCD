@@ -53,14 +53,28 @@
 
 <div class="ccd-page">
 
-  <!-- Camera error notification banner (hidden until a Panasonic error is detected) -->
+  <!-- Camera error / BMD drive warning banner -->
   <div id="errorBanner" style="display:none;background:rgba(239,68,68,.12);border:1px solid rgba(239,68,68,.4);
-       border-radius:8px;padding:0.6rem 1rem;margin-bottom:0.75rem;display:none;
+       border-radius:8px;padding:0.6rem 1rem;margin-bottom:0.75rem;
        font-size:0.85rem;color:var(--danger);">
-    <span id="errorBannerText"></span>
-    <a href="/monitoring" style="margin-left:0.75rem;font-size:0.8rem;color:inherit;text-decoration:underline;">View details</a>
+    <button onclick="_showErrorModal()" style="background:none;border:none;color:inherit;cursor:pointer;text-align:left;padding:0;font-size:inherit;flex:1;">
+      <span id="errorBannerText"></span>
+    </button>
     <button onclick="document.getElementById('errorBanner').style.display='none'"
       style="float:right;background:none;border:none;color:inherit;cursor:pointer;font-size:1rem;line-height:1;">&#x2715;</button>
+    <button onclick="_showErrorModal()" style="float:right;margin-right:0.5rem;background:none;border:1px solid rgba(239,68,68,.5);border-radius:4px;color:inherit;cursor:pointer;font-size:0.75rem;padding:0.1rem 0.5rem;">Details</button>
+  </div>
+
+  <!-- Error detail modal -->
+  <div id="errorModal" onclick="if(event.target===this)this.style.display='none'" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;align-items:center;justify-content:center;">
+    <div style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:1.5rem;max-width:640px;width:90%;max-height:80vh;overflow-y:auto;">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:1rem;">
+        <strong style="font-size:1rem;">Camera Alerts</strong>
+        <button onclick="document.getElementById('errorModal').style.display='none'"
+          style="background:none;border:none;color:var(--text);cursor:pointer;font-size:1.2rem;line-height:1;">&#x2715;</button>
+      </div>
+      <div id="errorModalBody"></div>
+    </div>
   </div>
 
   <!-- Stats row -->
@@ -203,30 +217,95 @@
   }
 
   function _updateErrorBanner() {
-    const errCams = Object.values(clientStatusCache).filter(
-      s => s.camera_type === 'panasonic' && s.error_code && s.error_code !== '00'
-    );
     const banner   = document.getElementById('errorBanner');
     const bannerTx = document.getElementById('errorBannerText');
     if (!banner) return;
-    if (errCams.length === 0) {
-      banner.style.display = 'none';
-      return;
-    }
-    const summary = errCams.slice(0, 3).map(s =>
-      `Cam ${s.number || s.ip}: ${s.error_label || s.error_code}`
-    ).join(' · ');
-    bannerTx.textContent = `⚠ Camera error${errCams.length > 1 ? 's' : ''} detected — ${summary}${errCams.length > 3 ? ` + ${errCams.length - 3} more` : ''}`;
+
+    const panErrCams = Object.values(clientStatusCache).filter(
+      s => s.camera_type === 'panasonic' && s.error_code && s.error_code !== '00'
+    );
+    const bmdWarnCams = Object.values(clientStatusCache).filter(
+      s => s.camera_type === 'blackmagic' && s.bmd_recording && (s.bmd_drive_used_pct ?? 0) > 80
+    );
+    const total = panErrCams.length + bmdWarnCams.length;
+
+    if (total === 0) { banner.style.display = 'none'; return; }
+
+    const parts = [
+      ...panErrCams.slice(0, 2).map(s => `Cam ${s.number || s.ip}: ${s.error_label || s.error_code}`),
+      ...bmdWarnCams.slice(0, 2).map(s => `BMD ${s.number || s.ip}: drive ${s.bmd_drive_used_pct}% full`),
+    ];
+    bannerTx.textContent = `⚠ ${total} alert${total > 1 ? 's' : ''} — ${parts.slice(0,3).join(' · ')}${total > 3 ? ` + ${total - 3} more` : ''}`;
     banner.style.display = 'block';
+  }
+
+  function _showErrorModal() {
+    const panErrCams = Object.values(clientStatusCache).filter(
+      s => s.camera_type === 'panasonic' && s.error_code && s.error_code !== '00'
+    );
+    const bmdWarnCams = Object.values(clientStatusCache).filter(
+      s => s.camera_type === 'blackmagic' && s.bmd_recording && (s.bmd_drive_used_pct ?? 0) > 80
+    );
+    const modal = document.getElementById('errorModal');
+    const body  = document.getElementById('errorModalBody');
+
+    let html = '';
+    if (panErrCams.length) {
+      html += `<div style="font-size:0.8rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-muted);margin-bottom:0.5rem;">Panasonic Camera Errors</div>`;
+      html += `<table style="width:100%;border-collapse:collapse;font-size:0.83rem;margin-bottom:1rem;">
+        <thead><tr style="border-bottom:1px solid var(--border);">
+          <th style="text-align:left;padding:0.3rem 0.5rem;color:var(--text-muted);font-size:0.75rem;">Camera</th>
+          <th style="text-align:left;padding:0.3rem 0.5rem;color:var(--text-muted);font-size:0.75rem;">Location</th>
+          <th style="text-align:left;padding:0.3rem 0.5rem;color:var(--text-muted);font-size:0.75rem;">Code</th>
+          <th style="text-align:left;padding:0.3rem 0.5rem;color:var(--text-muted);font-size:0.75rem;">Description</th>
+        </tr></thead><tbody>`;
+      html += panErrCams.map(s => `<tr style="border-bottom:1px solid var(--border-dim);">
+        <td style="padding:0.4rem 0.5rem;"><strong>${s.number || '—'}</strong> <a href="http://${s.ip}" target="_blank" class="ip-link">${s.ip}</a></td>
+        <td style="padding:0.4rem 0.5rem;color:var(--text-muted);">${s.location || '—'}</td>
+        <td style="padding:0.4rem 0.5rem;font-family:monospace;">${s.error_code}</td>
+        <td style="padding:0.4rem 0.5rem;color:var(--danger);font-weight:600;">${s.error_label || '—'}</td>
+      </tr>`).join('');
+      html += `</tbody></table>`;
+    }
+    if (bmdWarnCams.length) {
+      html += `<div style="font-size:0.8rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-muted);margin-bottom:0.5rem;">BMD Drive Warnings</div>`;
+      html += `<table style="width:100%;border-collapse:collapse;font-size:0.83rem;">
+        <thead><tr style="border-bottom:1px solid var(--border);">
+          <th style="text-align:left;padding:0.3rem 0.5rem;color:var(--text-muted);font-size:0.75rem;">Camera</th>
+          <th style="text-align:left;padding:0.3rem 0.5rem;color:var(--text-muted);font-size:0.75rem;">Location</th>
+          <th style="text-align:left;padding:0.3rem 0.5rem;color:var(--text-muted);font-size:0.75rem;">Drive used</th>
+          <th style="text-align:left;padding:0.3rem 0.5rem;color:var(--text-muted);font-size:0.75rem;">Recording</th>
+        </tr></thead><tbody>`;
+      html += bmdWarnCams.map(s => `<tr style="border-bottom:1px solid var(--border-dim);">
+        <td style="padding:0.4rem 0.5rem;"><strong>${s.number || '—'}</strong> <a href="http://${s.ip}" target="_blank" class="ip-link">${s.ip}</a></td>
+        <td style="padding:0.4rem 0.5rem;color:var(--text-muted);">${s.location || '—'}</td>
+        <td style="padding:0.4rem 0.5rem;color:var(--warning);font-weight:600;">${s.bmd_drive_used_pct}%</td>
+        <td style="padding:0.4rem 0.5rem;color:var(--danger);">&#9679; Recording</td>
+      </tr>`).join('');
+      html += `</tbody></table>`;
+    }
+    if (!html) html = '<div style="color:var(--text-muted);">No active alerts.</div>';
+    body.innerHTML = html;
+    modal.style.display = 'flex';
+  }
+
+  function _typeTooltip(filter) {
+    const counts = {};
+    for (const s of Object.values(clientStatusCache)) {
+      if (filter && s.status !== filter) continue;
+      const t = s.camera_type || 'panasonic';
+      counts[t] = (counts[t] || 0) + 1;
+    }
+    return Object.entries(counts).map(([t, n]) => `${t}: ${n}`).join(', ');
   }
 
   function renderStats(online, offline, total) {
     const el = document.getElementById('statsRow');
     if (!el) return;
     el.innerHTML = `
-      <div class="stat-chip"><span class="stat-value">${total}</span><span class="stat-label">Total</span></div>
-      <div class="stat-chip"><span class="stat-value" style="color:var(--success)">${online}</span><span class="stat-label">Online</span></div>
-      <div class="stat-chip"><span class="stat-value" style="color:var(--danger)">${offline}</span><span class="stat-label">Offline</span></div>
+      <div class="stat-chip" title="${_typeTooltip(null)}"><span class="stat-value">${total}</span><span class="stat-label">Total</span></div>
+      <div class="stat-chip" title="${_typeTooltip('online')}"><span class="stat-value" style="color:var(--success)">${online}</span><span class="stat-label">Online</span></div>
+      <div class="stat-chip" title="${_typeTooltip('offline')}"><span class="stat-value" style="color:var(--danger)">${offline}</span><span class="stat-label">Offline</span></div>
     `;
   }
 
@@ -315,9 +394,7 @@
             <div>
               <div style="font-size:0.875rem;font-weight:600;">${cam.number}${cam.title ? ' · ' + cam.title : ''}</div>
               <div style="font-size:0.75rem;color:var(--text-muted);">
-                <a href="http://${cam.url}" target="_blank" style="color:var(--accent-2);text-decoration:none;"
-                   onmouseover="this.style.textDecoration='underline'"
-                   onmouseout="this.style.textDecoration='none'">${cam.url}</a>
+                <a href="http://${cam.url}" target="_blank" class="ip-link">${cam.url}</a>
               </div>
               <div class="cam-model" data-model="${cam.url}" style="font-size:0.7rem;color:var(--text-dim);min-height:1em;">${cam.model ? cam.model + (cam.version ? ' · ' + cam.version : '') : ''}</div>
             </div>

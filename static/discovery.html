@@ -243,7 +243,7 @@
         <tbody>
           ${items.map(c => `
             <tr style="border-bottom:1px solid var(--border-dim);">
-              <td style="padding:0.5rem 0.6rem;font-family:monospace;">${c.ip}</td>
+              <td style="padding:0.5rem 0.6rem;"><a href="http://${c.ip}" target="_blank" class="ip-link" title="${c.ip}">${c.ip}</a></td>
               <td style="padding:0.5rem 0.6rem;color:var(--text-muted);">${c.hostname || '—'}</td>
               <td style="padding:0.5rem 0.6rem;">
                 <span style="background:var(--surface-3);padding:0.15rem 0.5rem;border-radius:4px;font-size:0.8rem;">

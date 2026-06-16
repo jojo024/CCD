@@ -2,6 +2,28 @@
 
 ---
 
+## [v1.7.0] — 2026-06-16
+
+### Added
+- **Scene settings rewrite** (`static/scene_settings.html`, `app/routes/scenes.py`): 3 scene cards replacing the old 2-card Day/IR layout. Each card shows a live parameter summary and has an Edit button that expands an inline panel with dropdowns for Iris Mode, Shutter, Gain, ND Filter, WB Mode, Colour Temp, Gamma, Detail, DRS, DNR, and Day/Night. Scene names are user-editable. `GET /api/scene_config` returns all 3 configs; `PUT /api/scene_config/{n}` persists them to `AppSetting` as JSON. `PUT` with `{reset: true}` restores defaults. All 3 UE150 scene files (XSF:1/2/3) are accessible.
+- **BMD drive warning** (`app/cameras/blackmagic.py`, `app/services/status.py`, `static/index.html`): `BlackmagicDriver.get_recording_status(ip)` — lightweight method polling `/transports/0/record` and `/media/workingset`. Polled every 60 s for online BMD cameras (2 per cycle, oldest-first); `bmd_recording` and `bmd_drive_used_pct` stored in `camera_status_cache` and broadcast via WebSocket. Dashboard error banner and modal warn when drive is over 80% full while recording.
+- **Camera error detail modal** (`static/index.html`): Dashboard error banner gains a "Details" button opening an inline modal with a full per-camera table (number, IP, location, error code, description) for both Panasonic errors and BMD drive warnings. Backdrop click closes the modal.
+- **Monitoring stats flush** (`app/routes/monitoring.py`, `static/monitoring.html`): `DELETE /api/monitoring/events` (admin-only) deletes all `CameraEvent` rows. "Clear Statistics" button appears for admins in the period selector row with a confirmation dialog.
+
+### Changed
+- **Monitoring layout** (`static/monitoring.html`, `static/css/app.css`): Current camera status and worst uptime cameras are side-by-side at a fixed height of 380 px with independent scroll — no longer overflow into cards below. Panasonic error status and event timeline moved to full-width stacked cards (one below the other) for better readability. `max-width:1200px` inline override removed; page now uses the standard 1400 px `.ccd-page` width. `overflow-x:hidden` added to `body` in `app.css` to prevent horizontal scrollbar site-wide.
+- **Panasonic `#RER` error polling** (`app/services/status.py`): Poll TTL raised from 60 s to 300 s; at most 3 cameras polled per 10-second cycle; eligible cameras sorted oldest-polled-first to spread load evenly across cycles.
+- **BMD `get_info()` title** (`app/cameras/blackmagic.py`): `title` field now populated from `deviceName` (user-configured camera name set on the BMD web UI), consistent with Panasonic TITLE and Sony CameraName. Previously always empty.
+- **User management page** (`static/users.html`): Page-access chips now rendered for admin users (dimmed and disabled) to make it visually clear that admin role grants unrestricted page access. Previously admin rows showed no chips.
+
+### Fixed
+- **Panasonic error code 31** (`app/cameras/panasonic.py`): Corrected from "CAM Life-monitoring Error" to "Fan 1 Error". SDK error table entries 27–32 verified and corrected.
+- **IP links global** (`static/css/app.css`, `static/index.html`, `static/edit.html`, `static/bmd.html`, `static/discovery.html`, `static/monitoring.html`): `.ip-link` class applied consistently across all pages — monospace, accent colour, `text-overflow:ellipsis`, `max-width:180px`, opens camera web UI in new tab.
+- **Custom scrollbar theme** (`static/css/app.css`): `::-webkit-scrollbar` (6 px, surface-2 track, border-colour thumb) and Firefox `scrollbar-width:thin` added globally to match the dark/light theme.
+- **Fleet stat chip tooltips** (`static/index.html`, `static/monitoring.html`): Hover `title` attribute on each chip shows camera-type breakdown, e.g. `panasonic: 120, sony: 2, blackmagic: 1`.
+
+---
+
 ## [v1.6.0] — 2026-06-15
 
 ### Added

@@ -132,7 +132,7 @@ class BlackmagicDriver(CameraDriver):
     # ------------------------------------------------------------ get_info
 
     async def get_info(self, ip: str) -> CameraInfo:
-        model, version, fmt = "Blackmagic Studio Camera", "", ""
+        model, title, version, fmt = "Blackmagic Studio Camera", "", "", ""
         try:
             async with aiohttp.ClientSession() as session:
                 # /system/product returns softwareVersion, productName, deviceName
@@ -145,9 +145,9 @@ class BlackmagicDriver(CameraDriver):
                         if r.status == 200:
                             data = await r.json(content_type=None)
                             version = data.get("softwareVersion", "")
-                            product = data.get("productName", "") or data.get("deviceName", "")
-                            if product:
-                                model = product
+                            if data.get("productName"):
+                                model = data["productName"]
+                            title = data.get("deviceName", "")
                 except Exception:
                     pass
                 # /system/format returns {codec, recordResolution, frameRate} for the fmt field
@@ -166,7 +166,7 @@ class BlackmagicDriver(CameraDriver):
                     pass
         except Exception as e:
             logger.warning(f"BlackmagicDriver.get_info({ip}): {e}")
-        return CameraInfo(model=model, version=version, fmt=fmt)
+        return CameraInfo(model=model, title=title, version=version, fmt=fmt)
 
     # --------------------------------------------------------- get_snapshot
 
@@ -306,6 +306,49 @@ class BlackmagicDriver(CameraDriver):
             except Exception:
                 pass
 
+        return result
+
+    # --------------------------------------------------- get_recording_status
+
+    async def get_recording_status(self, ip: str) -> dict:
+        """
+        Lightweight poll for dashboard warning banner.
+        Returns {recording: bool, drive_used_pct: float|None}.
+        drive_used_pct is 0–100; None if workingset unavailable.
+        """
+        result: dict = {"recording": False, "drive_used_pct": None}
+        headers = self._auth_headers(ip)
+        try:
+            async with aiohttp.ClientSession() as session:
+                try:
+                    async with session.get(
+                        f"http://{ip}{_BASE}/transports/0/record",
+                        headers=headers, timeout=aiohttp.ClientTimeout(total=2),
+                    ) as r:
+                        if r.status == 200:
+                            d = await r.json(content_type=None)
+                            result["recording"] = bool(d.get("recording", False))
+                except Exception:
+                    pass
+                try:
+                    async with session.get(
+                        f"http://{ip}{_BASE}/media/workingset",
+                        headers=headers, timeout=aiohttp.ClientTimeout(total=2),
+                    ) as r:
+                        if r.status == 200:
+                            d = await r.json(content_type=None)
+                            for slot in d.get("workingset", []):
+                                if not slot:
+                                    continue
+                                total = slot.get("totalSpace", 0)
+                                remaining = slot.get("remainingSpace", total)
+                                if total and total > 0:
+                                    result["drive_used_pct"] = round((1 - remaining / total) * 100, 1)
+                                break
+                except Exception:
+                    pass
+        except Exception:
+            pass
         return result
 
     # ------------------------------------------------------- set_recording

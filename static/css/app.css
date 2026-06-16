@@ -11,6 +11,7 @@ body {
   font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
   min-height: 100vh;
   margin: 0;
+  overflow-x: hidden;
 }
 
 /* ── Navigation ──────────────────────────────────────────────── */
@@ -354,3 +355,25 @@ body {
 /* ── Fade-in (pure CSS — no JS dependency) ───────────────────── */
 @keyframes page-fadein { from { opacity: 0 } to { opacity: 1 } }
 body { animation: page-fadein 0.2s ease both; }
+
+/* ── Clickable IP / FQDN links (shared across all pages) ────────── */
+.ip-link {
+  color: var(--accent-2, #60a5fa);
+  text-decoration: none;
+  font-family: ui-monospace, monospace;
+  font-size: 0.75rem;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: inline-block;
+  vertical-align: bottom;
+}
+.ip-link:hover { text-decoration: underline; }
+
+/* ── Custom scrollbar ────────────────────────────────────────────── */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: var(--surface-2); border-radius: 3px; }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: var(--text-muted); }
+* { scrollbar-width: thin; scrollbar-color: var(--border) var(--surface-2); }

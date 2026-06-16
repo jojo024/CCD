@@ -9,21 +9,27 @@
   <link rel="stylesheet" href="/static/css/tokens.css"/>
   <link rel="stylesheet" href="/static/css/app.css"/>
   <style>
-    .scene-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; margin-bottom: 1.5rem; }
-    .scene-card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 1.5rem; cursor: pointer; transition: border-color 0.2s, box-shadow 0.2s; }
-    .scene-card:hover { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-glow); }
-    .scene-card.selected { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-glow); }
-    .scene-icon { font-size: 2.5rem; margin-bottom: 0.75rem; }
-    .scene-title { font-weight: 700; font-size: 1.05rem; margin-bottom: 0.3rem; }
-    .scene-desc { font-size: 0.8rem; color: var(--text-muted); line-height: 1.5; }
-    .cmd-list { font-size: 0.75rem; color: var(--text-dim); margin-top: 0.75rem; border-top: 1px solid var(--border-dim); padding-top: 0.75rem; }
-    .cmd-item { padding: 2px 0; display: flex; justify-content: space-between; }
-    .cmd-label { color: var(--text-muted); }
-    .result-row { display: flex; justify-content: space-between; align-items: center; padding: 0.4rem 0.75rem; border-radius: 5px; margin-bottom: 3px; font-size: 0.8rem; }
-    .result-ok { background: rgba(34,197,94,0.1); color: var(--success); }
-    .result-partial { background: rgba(245,158,11,0.1); color: var(--warning); }
-    .result-skip { background: var(--surface-2); color: var(--text-dim); }
-    .result-fail { background: rgba(239,68,68,0.1); color: var(--danger); }
+    .scene-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:1rem; margin-bottom:1.5rem; }
+    .scene-card { background:var(--surface); border:1px solid var(--border); border-radius:10px; overflow:hidden; transition:border-color 0.2s; }
+    .scene-card.selected { border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-glow); }
+    .scene-header { padding:1rem 1.25rem 0.75rem; cursor:pointer; display:flex; align-items:center; gap:0.75rem; }
+    .scene-header:hover .scene-num { color:var(--accent-2); }
+    .scene-num { font-size:0.7rem; font-weight:700; text-transform:uppercase; letter-spacing:0.08em; color:var(--text-muted); }
+    .scene-name { font-weight:700; font-size:1rem; flex:1; }
+    .scene-summary { padding:0 1.25rem 0.75rem; }
+    .cmd-row { display:flex; justify-content:space-between; font-size:0.75rem; padding:2px 0; }
+    .cmd-label { color:var(--text-muted); }
+    .scene-actions { padding:0.6rem 1.25rem; border-top:1px solid var(--border-dim); display:flex; gap:0.5rem; }
+    .edit-panel { display:none; border-top:1px solid var(--border); background:var(--surface-2); padding:1rem 1.25rem; }
+    .edit-panel.open { display:block; }
+    .param-row { display:grid; grid-template-columns:140px 1fr; align-items:center; gap:0.5rem; margin-bottom:0.55rem; }
+    .param-label { font-size:0.8rem; color:var(--text-muted); }
+    .param-select { background:var(--surface); border:1px solid var(--border); color:var(--text); border-radius:5px; padding:0.25rem 0.4rem; font-size:0.82rem; width:100%; }
+    .result-row { display:flex; justify-content:space-between; align-items:center; padding:0.35rem 0.75rem; border-radius:5px; margin-bottom:3px; font-size:0.8rem; }
+    .result-ok      { background:rgba(34,197,94,0.1); color:var(--success); }
+    .result-partial { background:rgba(245,158,11,0.1); color:var(--warning); }
+    .result-skip    { background:var(--surface-2); color:var(--text-dim); }
+    .result-fail    { background:rgba(239,68,68,0.1); color:var(--danger); }
   </style>
 </head>
 <body>
@@ -43,7 +49,7 @@
   </div>
   <div class="nav-actions">
     <span id="currentUser"></span>
-    <button class="nav-icon-btn" onclick="toggleDarkMode()" id="darkModeIcon" title="Toggle theme">☀️</button>
+    <button class="nav-icon-btn" onclick="toggleDarkMode()" id="darkModeIcon" title="Toggle theme">Dark</button>
   </div>
 </nav>
 
@@ -52,8 +58,8 @@
   <div style="margin-bottom:1.5rem;">
     <div style="font-size:0.75rem;color:var(--text-dim);letter-spacing:0.05em;text-transform:uppercase;margin-bottom:0.25rem;">Scene Settings</div>
     <p style="font-size:0.85rem;color:var(--text-muted);margin:0;">
-      Select a scene preset and apply it to all online cameras simultaneously.
-      Camera credentials are required to send commands.
+      Configure and apply scene presets to all online Panasonic cameras.
+      Click a scene to select it, then use Edit to change its name and parameters.
     </p>
   </div>
 
@@ -70,51 +76,16 @@
         <input id="credPass" type="password" class="ccd-input" placeholder="••••••"/>
       </div>
     </div>
-    <p style="font-size:0.75rem;color:var(--text-dim);margin:0.5rem 0 0;">
-      Credentials are used only for this session and are not stored server-side.
-    </p>
+    <p style="font-size:0.75rem;color:var(--text-dim);margin:0.5rem 0 0;">Credentials are used only for this session and not stored server-side.</p>
   </div>
 
-  <!-- Scene selection -->
-  <div class="ccd-card-header">Select Preset</div>
-  <div class="scene-grid" id="sceneGrid">
-    <div class="scene-card selected" data-scene="1" onclick="selectScene(1)">
-      <div class="scene-icon" style="font-size:1.1rem;font-weight:700;color:var(--accent)">DAY</div>
-      <div class="scene-title">Day (Scene 1)</div>
-      <div class="scene-desc">Standard broadcast settings for daylight conditions. Iris manual, WB 4000K, Gamma HD, Detail off.</div>
-      <div class="cmd-list">
-        <div class="cmd-item"><span class="cmd-label">Iris Mode</span><span>Manual</span></div>
-        <div class="cmd-item"><span class="cmd-label">Shutter</span><span>Off</span></div>
-        <div class="cmd-item"><span class="cmd-label">Gain</span><span>0 dB</span></div>
-        <div class="cmd-item"><span class="cmd-label">WB Mode</span><span>VAR 4000K</span></div>
-        <div class="cmd-item"><span class="cmd-label">Gamma</span><span>HD</span></div>
-        <div class="cmd-item"><span class="cmd-label">Detail</span><span>Off</span></div>
-        <div class="cmd-item"><span class="cmd-label">Day/Night</span><span>Day</span></div>
-      </div>
-    </div>
+  <!-- Scene cards -->
+  <div class="scene-grid" id="sceneGrid"></div>
 
-    <div class="scene-card" data-scene="2" onclick="selectScene(2)">
-      <div class="scene-icon" style="font-size:1.1rem;font-weight:700;color:var(--accent)">IR</div>
-      <div class="scene-title">IR / Night (Scene 2)</div>
-      <div class="scene-desc">Low-light and IR camera settings. Same image parameters as Day but Day/Night switched to IR mode.</div>
-      <div class="cmd-list">
-        <div class="cmd-item"><span class="cmd-label">Iris Mode</span><span>Manual</span></div>
-        <div class="cmd-item"><span class="cmd-label">Shutter</span><span>Off</span></div>
-        <div class="cmd-item"><span class="cmd-label">Gain</span><span>0 dB</span></div>
-        <div class="cmd-item"><span class="cmd-label">WB Mode</span><span>VAR 4000K</span></div>
-        <div class="cmd-item"><span class="cmd-label">Gamma</span><span>HD</span></div>
-        <div class="cmd-item"><span class="cmd-label">Detail</span><span>Off</span></div>
-        <div class="cmd-item"><span class="cmd-label">Day/Night</span><span>IR Night</span></div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Apply -->
-  <div style="margin-bottom:1.5rem;">
-    <button class="btn btn-primary btn-lg" onclick="applyScene()" id="applyBtn">
-      Apply to All Online Cameras
-    </button>
-    <span id="applyStatus" style="margin-left:1rem;font-size:0.85rem;color:var(--text-muted);"></span>
+  <!-- Apply to all button -->
+  <div style="margin-bottom:1.5rem;display:flex;align-items:center;gap:1rem;flex-wrap:wrap;">
+    <button class="btn btn-primary btn-lg" onclick="applyScene()" id="applyBtn">Apply Selected Scene to All Online Cameras</button>
+    <span id="applyStatus" style="font-size:0.85rem;color:var(--text-muted);"></span>
   </div>
 
   <!-- Results -->
@@ -127,74 +98,325 @@
 </div>
 
 <script>
-  let selectedScene = 1;
+// ── Parameter definitions ──────────────────────────────────────────────────────
+const PARAMS = [
+  { key:'iris',       label:'Iris Mode',    endpoint:'aw_cam', options:[
+    {label:'Manual', cmd:'ORS:0'},
+    {label:'Auto',   cmd:'ORS:1'},
+  ]},
+  { key:'shutter',    label:'Shutter',      endpoint:'aw_cam', options:[
+    {label:'Off',    cmd:'OSJ:03:0'},
+    {label:'On',     cmd:'OSJ:03:1'},
+  ]},
+  { key:'gain',       label:'Gain',         endpoint:'aw_cam', options:[
+    {label:'0 dB',   cmd:'OGU:08'},
+    {label:'3 dB',   cmd:'OGU:09'},
+    {label:'6 dB',   cmd:'OGU:0A'},
+    {label:'9 dB',   cmd:'OGU:0B'},
+    {label:'12 dB',  cmd:'OGU:0C'},
+    {label:'15 dB',  cmd:'OGU:0D'},
+    {label:'18 dB',  cmd:'OGU:0E'},
+  ]},
+  { key:'nd',         label:'ND Filter',    endpoint:'aw_cam', options:[
+    {label:'Through',cmd:'OFT:0'},
+    {label:'ND 1/4', cmd:'OFT:1'},
+    {label:'ND 1/8', cmd:'OFT:2'},
+    {label:'ND 1/16',cmd:'OFT:3'},
+    {label:'ND 1/32',cmd:'OFT:4'},
+  ]},
+  { key:'wb',         label:'WB Mode',      endpoint:'aw_cam', options:[
+    {label:'VAR',    cmd:'OAW:9'},
+    {label:'ATW',    cmd:'OAW:0'},
+    {label:'AWB A',  cmd:'OAW:2'},
+    {label:'AWB B',  cmd:'OAW:3'},
+  ]},
+  { key:'ct',         label:'Colour Temp',  endpoint:'aw_cam', options:[
+    {label:'3000K',  cmd:'OSI:20:00BB8:0'},
+    {label:'3200K',  cmd:'OSI:20:00C80:0'},
+    {label:'4000K',  cmd:'OSI:20:00FA0:0'},
+    {label:'4300K',  cmd:'OSI:20:010CC:0'},
+    {label:'5600K',  cmd:'OSI:20:015E0:0'},
+    {label:'6500K',  cmd:'OSI:20:01964:0'},
+  ]},
+  { key:'gamma',      label:'Gamma',        endpoint:'aw_cam', options:[
+    {label:'HD',     cmd:'OSE:72:0'},
+    {label:'SD',     cmd:'OSE:72:1'},
+    {label:'FILM',   cmd:'OSE:72:2'},
+    {label:'VIDEO',  cmd:'OSE:72:4'},
+    {label:'CINEMA', cmd:'OSE:72:5'},
+    {label:'HLG',    cmd:'OSE:72:7'},
+  ]},
+  { key:'detail',     label:'Detail',       endpoint:'aw_cam', options:[
+    {label:'Off',    cmd:'ODT:0'},
+    {label:'On',     cmd:'ODT:1'},
+  ]},
+  { key:'drs',        label:'DRS',          endpoint:'aw_cam', options:[
+    {label:'Off',    cmd:'OSE:33:0'},
+    {label:'On',     cmd:'OSE:33:1'},
+  ]},
+  { key:'dnr',        label:'DNR',          endpoint:'aw_cam', options:[
+    {label:'Off',    cmd:'OSD:3A:00'},
+    {label:'Low',    cmd:'OSD:3A:01'},
+    {label:'High',   cmd:'OSD:3A:03'},
+  ]},
+  { key:'daynight',   label:'Day/Night',    endpoint:'aw_ptz', options:[
+    {label:'Day',         cmd:'%23D60'},
+    {label:'IR Night',    cmd:'%23D61'},
+  ]},
+];
 
-  function selectScene(n) {
-    selectedScene = n;
-    document.querySelectorAll('.scene-card').forEach(c => {
-      c.classList.toggle('selected', parseInt(c.dataset.scene) === n);
-    });
-  }
+// Fixed commands always sent (not user-configurable)
+const FIXED_COMMANDS = [
+  {endpoint:'aw_cam', cmd:'OSD:69:03', label:'AGC Max Gain = 18 dB'},
+  {endpoint:'aw_cam', cmd:'OSJ:0C:0',  label:'AWB Gain Offset = Off'},
+  {endpoint:'aw_cam', cmd:'OSI:40:0',  label:'HLG Knee = Off'},
+  {endpoint:'aw_cam', cmd:'OSA:2E:0',  label:'White Clip = Off'},
+];
 
-  async function applyScene() {
-    const user = document.getElementById('credUser').value || localStorage.getItem('camUser') || '';
-    const pass = document.getElementById('credPass').value || localStorage.getItem('camPass') || '';
-    const btn = document.getElementById('applyBtn');
-    const statusEl = document.getElementById('applyStatus');
-    const resultsArea = document.getElementById('resultsArea');
-    const resultsList = document.getElementById('resultsList');
-    const summary = document.getElementById('resultSummary');
+// ── State ──────────────────────────────────────────────────────────────────────
+let _scenes = {};       // {1:{name,commands}, 2:{...}, 3:{...}}
+let _selectedScene = 1;
 
-    if (!user || !pass) { alert('Enter camera credentials first.'); return; }
+// ── Helpers ────────────────────────────────────────────────────────────────────
 
-    btn.disabled = true;
-    btn.textContent = 'Applying…';
-    statusEl.textContent = '';
-    resultsArea.style.display = 'none';
-
-    try {
-      const res = await fetch('/apply_scene_settings', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ scene: selectedScene, username: user, password: pass })
-      });
-      const data = await res.json();
-
-      resultsList.innerHTML = '';
-      let ok = 0, partial = 0, skipped = 0, failed = 0;
-
-      for (const [ip, info] of Object.entries(data.cameras || {})) {
-        const row = document.createElement('div');
-        const st = info.status;
-        if (st === 'ok') { row.className = 'result-row result-ok'; ok++; }
-        else if (st === 'partial') { row.className = 'result-row result-partial'; partial++; }
-        else if (st === 'skipped (offline)') { row.className = 'result-row result-skip'; skipped++; }
-        else { row.className = 'result-row result-fail'; failed++; }
-        row.innerHTML = `<span>${info.number ? info.number + ' — ' : ''}${ip}</span><span>${st}</span>`;
-        resultsList.appendChild(row);
+function _cmdToParamMap(commands) {
+  // Build a map of param key → cmd value from a commands array
+  const map = {};
+  for (const p of PARAMS) {
+    for (const o of p.options) {
+      if (commands.some(c => c.cmd === o.cmd && c.endpoint === p.endpoint)) {
+        map[p.key] = o.cmd;
+        break;
       }
-
-      summary.textContent = `${ok} OK · ${partial} partial · ${skipped} skipped (offline) · ${failed} failed`;
-      resultsArea.style.display = 'block';
-      statusEl.textContent = data.status === 'success' ? '✓ Complete' : '⚠ Partial';
-      statusEl.style.color = data.status === 'success' ? 'var(--success)' : 'var(--warning)';
-
-    } catch(e) {
-      statusEl.textContent = '✗ Request failed';
-      statusEl.style.color = 'var(--danger)';
     }
-
-    btn.disabled = false;
-    btn.textContent = 'Apply to All Online Cameras';
+    if (!map[p.key]) map[p.key] = p.options[0].cmd; // default to first option
   }
+  return map;
+}
 
-  window.addEventListener('DOMContentLoaded', () => {
-    document.body.classList.add('ready');
-    const u = localStorage.getItem('camUser');
-    const p = localStorage.getItem('camPass');
-    if (u) document.getElementById('credUser').value = u;
-    if (p) document.getElementById('credPass').value = p;
+function _paramMapToCommands(paramMap) {
+  const cmds = [];
+  for (const p of PARAMS) {
+    const cmd = paramMap[p.key] || p.options[0].cmd;
+    const opt = p.options.find(o => o.cmd === cmd) || p.options[0];
+    cmds.push({endpoint: p.endpoint, cmd: opt.cmd, label: `${p.label} = ${opt.label}`});
+  }
+  return [...cmds, ...FIXED_COMMANDS];
+}
+
+function _paramLabel(key, cmd) {
+  const p = PARAMS.find(x => x.key === key);
+  if (!p) return cmd;
+  return (p.options.find(o => o.cmd === cmd) || p.options[0]).label;
+}
+
+// ── Render ─────────────────────────────────────────────────────────────────────
+
+function renderScenes() {
+  const grid = document.getElementById('sceneGrid');
+  grid.innerHTML = '';
+  for (const n of [1, 2, 3]) {
+    const cfg = _scenes[n];
+    grid.appendChild(_buildCard(n, cfg));
+  }
+}
+
+function _buildCard(n, cfg) {
+  const paramMap = _cmdToParamMap(cfg.commands || []);
+  const isSelected = _selectedScene === n;
+
+  const card = document.createElement('div');
+  card.className = 'scene-card' + (isSelected ? ' selected' : '');
+  card.id = `scene-card-${n}`;
+
+  // Summary rows — show editable params only
+  const summaryRows = PARAMS.map(p => {
+    const cmd = paramMap[p.key] || p.options[0].cmd;
+    return `<div class="cmd-row"><span class="cmd-label">${p.label}</span><span>${_paramLabel(p.key, cmd)}</span></div>`;
+  }).join('');
+
+  // Edit panel — one row per param
+  const editRows = PARAMS.map(p => {
+    const cmd = paramMap[p.key] || p.options[0].cmd;
+    const opts = p.options.map(o =>
+      `<option value="${o.cmd}" ${o.cmd === cmd ? 'selected' : ''}>${o.label}</option>`
+    ).join('');
+    return `<div class="param-row">
+      <label class="param-label">${p.label}</label>
+      <select class="param-select" data-param="${p.key}" onchange="markDirty(${n})">${opts}</select>
+    </div>`;
+  }).join('');
+
+  card.innerHTML = `
+    <div class="scene-header" onclick="selectScene(${n})">
+      <div>
+        <div class="scene-num">Scene ${n}</div>
+        <div class="scene-name" id="scene-name-${n}">${cfg.name}</div>
+      </div>
+    </div>
+    <div class="scene-summary" id="scene-summary-${n}">${summaryRows}</div>
+    <div class="scene-actions">
+      <button class="btn btn-ghost btn-sm" onclick="toggleEdit(${n})">Edit</button>
+      <button class="btn btn-primary btn-sm" onclick="selectAndApply(${n})">Apply</button>
+    </div>
+    <div class="edit-panel" id="edit-panel-${n}">
+      <div class="param-row" style="margin-bottom:0.75rem;">
+        <label class="param-label" style="font-weight:600;">Scene name</label>
+        <input type="text" class="ccd-input" id="scene-name-input-${n}" value="${cfg.name}"
+               style="font-size:0.85rem;padding:0.25rem 0.5rem;" oninput="markDirty(${n})"/>
+      </div>
+      ${editRows}
+      <div style="display:flex;gap:0.5rem;margin-top:0.75rem;">
+        <button class="btn btn-primary btn-sm" onclick="saveScene(${n})">Save</button>
+        <button class="btn btn-ghost btn-sm" onclick="resetScene(${n})">Reset to default</button>
+        <span id="save-status-${n}" style="font-size:0.78rem;color:var(--text-muted);line-height:2;"></span>
+      </div>
+    </div>
+  `;
+  return card;
+}
+
+function selectScene(n) {
+  _selectedScene = n;
+  document.querySelectorAll('.scene-card').forEach(c => {
+    const cn = parseInt(c.id.replace('scene-card-',''));
+    c.classList.toggle('selected', cn === n);
   });
+}
+
+function toggleEdit(n) {
+  const panel = document.getElementById(`edit-panel-${n}`);
+  panel.classList.toggle('open');
+}
+
+function markDirty(n) {
+  document.getElementById(`save-status-${n}`).textContent = 'Unsaved changes';
+}
+
+function selectAndApply(n) {
+  selectScene(n);
+  applyScene();
+}
+
+// ── Save / reset ──────────────────────────────────────────────────────────────
+
+async function saveScene(n) {
+  const nameInput = document.getElementById(`scene-name-input-${n}`);
+  const name = nameInput.value.trim() || `Scene ${n}`;
+  const panel = document.getElementById(`edit-panel-${n}`);
+  const paramMap = {};
+  panel.querySelectorAll('[data-param]').forEach(sel => {
+    paramMap[sel.dataset.param] = sel.value;
+  });
+  const commands = _paramMapToCommands(paramMap);
+  const cfg = {name, commands};
+
+  const r = await authedFetch(`/api/scene_config/${n}`, {
+    method: 'PUT',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify(cfg),
+  });
+  if (r.ok) {
+    _scenes[n] = cfg;
+    document.getElementById(`scene-name-${n}`).textContent = name;
+    // Refresh summary
+    const paramMap2 = _cmdToParamMap(commands);
+    document.getElementById(`scene-summary-${n}`).innerHTML = PARAMS.map(p => {
+      const cmd = paramMap2[p.key] || p.options[0].cmd;
+      return `<div class="cmd-row"><span class="cmd-label">${p.label}</span><span>${_paramLabel(p.key, cmd)}</span></div>`;
+    }).join('');
+    document.getElementById(`save-status-${n}`).textContent = 'Saved';
+    document.getElementById(`save-status-${n}`).style.color = 'var(--success)';
+  } else {
+    document.getElementById(`save-status-${n}`).textContent = 'Save failed';
+    document.getElementById(`save-status-${n}`).style.color = 'var(--danger)';
+  }
+}
+
+async function resetScene(n) {
+  if (!confirm(`Reset Scene ${n} to default settings?`)) return;
+  const r = await authedFetch(`/api/scene_config/${n}`, {
+    method: 'PUT',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({reset: true}),
+  });
+  if (r.ok) {
+    await loadScenes();
+    renderScenes();
+  }
+}
+
+// ── Apply ─────────────────────────────────────────────────────────────────────
+
+async function applyScene() {
+  const user = document.getElementById('credUser').value.trim();
+  const pass = document.getElementById('credPass').value;
+  if (!user || !pass) { alert('Enter camera credentials first.'); return; }
+  localStorage.setItem('camUser', user);
+  localStorage.setItem('camPass', pass);
+
+  const btn = document.getElementById('applyBtn');
+  const statusEl = document.getElementById('applyStatus');
+  btn.disabled = true;
+  btn.textContent = 'Applying…';
+  statusEl.textContent = '';
+  document.getElementById('resultsArea').style.display = 'none';
+
+  const cfg = _scenes[_selectedScene];
+  const custom_commands = cfg.commands.map(c => ({endpoint:c.endpoint, cmd:c.cmd, label:c.label}));
+
+  try {
+    const res = await authedFetch('/apply_scene_settings', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({scene: _selectedScene, username: user, password: pass, commands: custom_commands}),
+    });
+    const data = await res.json();
+    const list = document.getElementById('resultsList');
+    list.innerHTML = '';
+    let ok=0, partial=0, skipped=0, failed=0;
+    for (const [ip, info] of Object.entries(data.cameras || {})) {
+      const row = document.createElement('div');
+      const st = info.status;
+      if (st === 'ok')              { row.className='result-row result-ok'; ok++; }
+      else if (st === 'partial')    { row.className='result-row result-partial'; partial++; }
+      else if (st.includes('offline')) { row.className='result-row result-skip'; skipped++; }
+      else                          { row.className='result-row result-fail'; failed++; }
+      row.innerHTML = `<span>${info.number ? info.number+' — ':''}<a href="http://${ip}" target="_blank" class="ip-link">${ip}</a></span><span>${st}</span>`;
+      list.appendChild(row);
+    }
+    document.getElementById('resultSummary').textContent =
+      `${ok} OK · ${partial} partial · ${skipped} skipped · ${failed} failed`;
+    document.getElementById('resultsArea').style.display = 'block';
+    statusEl.textContent = data.status === 'success' ? 'Complete' : 'Partial';
+    statusEl.style.color = data.status === 'success' ? 'var(--success)' : 'var(--warning)';
+  } catch(e) {
+    statusEl.textContent = 'Request failed';
+    statusEl.style.color = 'var(--danger)';
+  }
+  btn.disabled = false;
+  btn.textContent = 'Apply Selected Scene to All Online Cameras';
+}
+
+// ── Init ──────────────────────────────────────────────────────────────────────
+
+async function loadScenes() {
+  const r = await authedFetch('/api/scene_config');
+  if (!r.ok) return;
+  const data = await r.json();
+  // API returns string keys; convert to int
+  _scenes = {};
+  for (const [k, v] of Object.entries(data)) _scenes[parseInt(k)] = v;
+}
+
+window.addEventListener('DOMContentLoaded', async () => {
+  const u = localStorage.getItem('camUser');
+  const p = localStorage.getItem('camPass');
+  if (u) document.getElementById('credUser').value = u;
+  if (p) document.getElementById('credPass').value = p;
+  await loadScenes();
+  renderScenes();
+});
 </script>
 
 <script type="module">

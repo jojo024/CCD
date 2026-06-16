@@ -12,11 +12,12 @@ GET /api/monitoring/fleet                — summary stats for the dashboard hea
 import time
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Query
-from sqlmodel import select, col
+from fastapi import APIRouter, Depends, Query
+from sqlmodel import select, col, delete
 
 from app.db import get_session
 from app.db_models import CameraEvent
+from app.routes.auth import require_admin
 import app.state as state
 
 router = APIRouter(prefix="/api/monitoring")
@@ -362,6 +363,17 @@ def camera_errors():
             })
     rows.sort(key=lambda r: (not r["is_error"], r["location"], r["number"]))
     return rows
+
+
+# ── Stats flush ──────────────────────────────────────────────────────────────
+
+@router.delete("/events", dependencies=[Depends(require_admin)])
+def flush_events():
+    """Delete all CameraEvent rows, resetting uptime/incident history. Admin only."""
+    with get_session() as session:
+        session.exec(delete(CameraEvent))
+        session.commit()
+    return {"status": "cleared"}
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────

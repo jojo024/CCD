@@ -173,7 +173,7 @@ async function loadCameraList() {
       <span class="cam-dot ${online ? 'online' : ''}"></span>
       <span>
         <strong>CAM ${cam.number}</strong>
-        <span style="color:var(--text-muted);font-size:0.75rem;display:block;">${cam.location} &bull; ${cam.url}</span>
+        <span style="color:var(--text-muted);font-size:0.75rem;display:block;">${cam.location} &bull; <span class="ip-link" style="max-width:120px;" title="${cam.url}">${cam.url}</span></span>
       </span>
     </li>`;
   }).join('');

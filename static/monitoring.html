@@ -30,6 +30,11 @@
     .period-btn.active { background:var(--accent-glow); color:var(--accent-2); border-color:var(--accent); }
     .card { background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:1.25rem; margin-bottom:1rem; }
     .empty { color:var(--text-muted); font-size:0.875rem; }
+    .scrollable-table { max-height:380px; overflow-y:auto; }
+    .fill-card { display:flex; flex-direction:column; }
+    .fill-card-body { flex:1; min-height:0; overflow-y:auto; }
+    .fill-card .scrollable-table { max-height:none; overflow-y:visible; }
+    .stat-chip[title] { cursor:default; }
   </style>
 </head>
 <body>
@@ -53,47 +58,54 @@
   </div>
 </nav>
 
-<div class="ccd-page" style="max-width:1200px;">
+<div class="ccd-page">
 
   <!-- Period selector -->
-  <div style="display:flex;align-items:center;gap:0.5rem;margin-bottom:1.25rem;">
+  <div style="display:flex;align-items:center;gap:0.5rem;margin-bottom:1.25rem;flex-wrap:wrap;">
     <span style="font-size:0.8rem;color:var(--text-muted);margin-right:0.25rem;">Period:</span>
     <button class="period-btn active" data-period="24h" onclick="setPeriod('24h')">24h</button>
     <button class="period-btn" data-period="7d"  onclick="setPeriod('7d')">7 days</button>
     <button class="period-btn" data-period="30d" onclick="setPeriod('30d')">30 days</button>
     <div style="flex:1"></div>
     <button class="btn btn-ghost btn-sm" onclick="loadAll()">↻ Refresh</button>
+    <button id="clearStatsBtn" class="btn btn-danger btn-sm" onclick="clearStats()" style="display:none;">Clear Statistics</button>
   </div>
 
   <!-- Fleet stats row -->
   <div id="fleetStats" style="display:flex;gap:0.75rem;flex-wrap:wrap;margin-bottom:1.25rem;"></div>
 
-  <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem;">
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem;margin-bottom:1rem;">
 
     <!-- Current camera status (left) -->
-    <div class="card">
+    <div class="card fill-card" style="margin-bottom:0;height:380px;">
       <div class="section-title">Current camera status</div>
-      <div id="currentStatus"><div class="empty">Loading…</div></div>
+      <div class="fill-card-body">
+        <div id="currentStatus"><div class="empty">Loading…</div></div>
+      </div>
     </div>
 
     <!-- Worst uptime (right) -->
-    <div class="card">
+    <div class="card fill-card" style="margin-bottom:0;height:380px;">
       <div class="section-title">Worst uptime cameras</div>
-      <div id="worstCameras"><div class="empty">Loading…</div></div>
+      <div class="fill-card-body">
+        <div id="worstCameras"><div class="empty">Loading…</div></div>
+      </div>
     </div>
 
   </div>
 
-  <!-- Panasonic error status -->
+  <!-- Panasonic error status (full width) -->
   <div class="card" style="margin-bottom:1rem;">
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.75rem;">
       <div class="section-title" style="margin-bottom:0;">Panasonic Camera Error Status</div>
       <button class="btn btn-ghost btn-sm" onclick="loadErrors()">↻ Refresh</button>
     </div>
-    <div id="errorStatus"><div class="empty">Loading…</div></div>
+    <div class="scrollable-table">
+      <div id="errorStatus"><div class="empty">Loading…</div></div>
+    </div>
   </div>
 
-  <!-- Event timeline -->
+  <!-- Event timeline (full width) -->
   <div class="card">
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.75rem;">
       <div class="section-title" style="margin-bottom:0;">Event timeline</div>
@@ -103,7 +115,9 @@
         <option value="72">Last 3d</option>
       </select>
     </div>
-    <div id="timeline"><div class="empty">Loading…</div></div>
+    <div class="scrollable-table">
+      <div id="timeline"><div class="empty">Loading…</div></div>
+    </div>
   </div>
 
 </div>
@@ -119,15 +133,44 @@ function setPeriod(p) {
 }
 
 // ── Fleet stats ────────────────────────────────────────────────────────────────
+let _typeBreakdown = { total: {}, online: {}, offline: {} };
+
 async function loadFleet() {
-  const r = await authedFetch(`/api/monitoring/fleet?period=${currentPeriod}`);
-  if (!r.ok) return;
-  const d = await r.json();
+  const [fleetR, locR, statusR] = await Promise.all([
+    authedFetch(`/api/monitoring/fleet?period=${currentPeriod}`),
+    authedFetch('/locations'),
+    authedFetch('/camera_status'),
+  ]);
+  if (!fleetR.ok) return;
+  const d = await fleetR.json();
+
+  // Compute per-type counts for hover tooltips
+  if (locR.ok && statusR.ok) {
+    const locs = await locR.json();
+    const statusMap = await statusR.json();
+    const tb = { total: {}, online: {}, offline: {} };
+    for (const cams of Object.values(locs)) {
+      for (const cam of cams) {
+        const t = cam.camera_type || 'panasonic';
+        tb.total[t] = (tb.total[t] || 0) + 1;
+        const st = (statusMap[cam.url] || {}).status;
+        if (st === 'online') tb.online[t] = (tb.online[t] || 0) + 1;
+        else tb.offline[t] = (tb.offline[t] || 0) + 1;
+      }
+    }
+    _typeBreakdown = tb;
+  }
+
+  function typeTooltip(bucket) {
+    return Object.entries(_typeBreakdown[bucket] || {})
+      .map(([t, n]) => `${t}: ${n}`).join(', ') || '';
+  }
+
   const el = document.getElementById('fleetStats');
   el.innerHTML = `
-    <div class="stat-chip"><span class="stat-value">${d.total_cameras}</span><span class="stat-label">Cameras</span></div>
-    <div class="stat-chip"><span class="stat-value" style="color:var(--success)">${d.online}</span><span class="stat-label">Online</span></div>
-    <div class="stat-chip"><span class="stat-value" style="color:${d.offline>0?'var(--danger)':'var(--success)'}">${d.offline}</span><span class="stat-label">Offline</span></div>
+    <div class="stat-chip" title="${typeTooltip('total')}"><span class="stat-value">${d.total_cameras}</span><span class="stat-label">Cameras</span></div>
+    <div class="stat-chip" title="${typeTooltip('online')}"><span class="stat-value" style="color:var(--success)">${d.online}</span><span class="stat-label">Online</span></div>
+    <div class="stat-chip" title="${typeTooltip('offline')}"><span class="stat-value" style="color:${d.offline>0?'var(--danger)':'var(--success)'}">${d.offline}</span><span class="stat-label">Offline</span></div>
     <div class="stat-chip"><span class="stat-value">${d.online_pct}%</span><span class="stat-label">Uptime</span></div>
     <div class="stat-chip"><span class="stat-value">${d.mean_latency_ms ?? '—'}ms</span><span class="stat-label">Mean latency</span></div>
     <div class="stat-chip"><span class="stat-value" style="color:${d.incidents_in_period>0?'var(--warning)':'var(--success)'}">${d.incidents_in_period}</span><span class="stat-label">Incidents</span></div>
@@ -168,7 +211,7 @@ async function loadCurrentStatus() {
     return (a.latency ?? Infinity) - (b.latency ?? Infinity);
   });
 
-  el.innerHTML = `<div style="max-height:380px;overflow-y:auto;">
+  el.innerHTML = `<div class="scrollable-table">
     <table class="mt">
       <thead><tr><th>Camera</th><th>Location</th><th>Status</th><th>Latency</th><th>Model</th></tr></thead>
       <tbody>${cameras.map(c => {
@@ -176,7 +219,7 @@ async function loadCurrentStatus() {
         const col = online ? 'var(--success)' : c.status === 'unknown' ? 'var(--text-muted)' : 'var(--danger)';
         const info = c.model ? (c.version ? `${c.model} · ${c.version}` : c.model) : '—';
         return `<tr>
-          <td><strong>${c.number || '—'}</strong> <span style="font-size:0.7rem;color:var(--text-muted);font-family:monospace;">${c.url}</span></td>
+          <td><strong>${c.number || '—'}</strong> <a href="http://${c.url}" target="_blank" class="ip-link">${c.url}</a></td>
           <td style="color:var(--text-muted);">${c.location}</td>
           <td style="color:${col};font-weight:600;">${c.status}</td>
           <td style="font-family:monospace;font-size:0.78rem;">${c.latency != null ? c.latency+'ms' : '—'}</td>
@@ -195,13 +238,13 @@ async function loadWorst() {
   const el = document.getElementById('worstCameras');
   if (!data.length) { el.innerHTML = '<div class="empty">No outage data recorded yet.</div>'; return; }
 
-  el.innerHTML = `<table class="mt">
+  el.innerHTML = `<div class="scrollable-table"><table class="mt">
     <thead><tr><th>Camera</th><th>Location</th><th>Uptime</th><th>Incidents</th><th></th></tr></thead>
     <tbody>${data.map(c => {
       const pct = c.uptime_pct;
       const col = pct >= 99 ? 'var(--success)' : pct >= 95 ? 'var(--warning)' : 'var(--danger)';
       return `<tr>
-        <td><strong>${c.number || '—'}</strong> <span style="font-size:0.75rem;color:var(--text-muted);font-family:monospace;">${c.ip}</span></td>
+        <td><strong>${c.number || '—'}</strong> <a href="http://${c.ip}" target="_blank" class="ip-link">${c.ip}</a></td>
         <td style="color:var(--text-muted);">${c.location}</td>
         <td style="color:${col};font-weight:600;">${pct}%</td>
         <td>${c.incidents}</td>
@@ -210,7 +253,7 @@ async function loadWorst() {
         </td>
       </tr>`;
     }).join('')}</tbody>
-  </table>`;
+  </table></div>`;
 }
 
 // ── Timeline ──────────────────────────────────────────────────────────────────
@@ -232,12 +275,12 @@ async function loadTimeline() {
     return map[t] || t;
   }
 
-  el.innerHTML = `<div style="max-height:400px;overflow-y:auto;">
+  el.innerHTML = `<div class="scrollable-table">
     <table class="mt">
       <thead><tr><th>Time</th><th>Camera</th><th>Location</th><th>Event</th></tr></thead>
       <tbody>${data.map(e => `<tr>
         <td style="font-family:monospace;font-size:0.78rem;white-space:nowrap;">${new Date(e.ts*1000).toLocaleTimeString()}</td>
-        <td><strong>${e.number || '—'}</strong> <span style="font-size:0.75rem;color:var(--text-muted);">${e.ip}</span></td>
+        <td><strong>${e.number || '—'}</strong> <a href="http://${e.ip}" target="_blank" class="ip-link">${e.ip}</a></td>
         <td style="color:var(--text-muted);">${e.location}</td>
         <td class="${evtClass(e.event_type)}" style="font-size:0.8rem;font-weight:600;">${evtLabel(e.event_type)}</td>
       </tr>`).join('')}</tbody>
@@ -259,22 +302,32 @@ async function loadErrors() {
         : `<span style="color:var(--danger);">&#9888; ${errors.length} camera${errors.length > 1 ? 's' : ''} with active error</span>`}
       &nbsp;·&nbsp; ${rows.filter(r => r.error_code !== null).length} of ${rows.length} cameras queried
     </div>
-    <table class="mt">
+    <div class="scrollable-table"><table class="mt">
       <thead><tr>
-        <th>#</th><th>Name</th><th>Location</th><th>Status</th><th>Error Code</th><th>Description</th>
+        <th>#</th><th>IP</th><th>Location</th><th>Status</th><th>Error Code</th><th>Description</th>
       </tr></thead>
       <tbody>
         ${rows.map(r => `
           <tr>
             <td>${r.number}</td>
-            <td style="color:var(--text-dim)">${r.name || r.ip}</td>
+            <td><a href="http://${r.ip}" target="_blank" class="ip-link" title="${r.name || r.ip}">${r.name || r.ip}</a></td>
             <td style="color:var(--text-muted)">${r.location}</td>
             <td><span style="color:${r.online ? 'var(--success,#4ade80)' : 'var(--danger)'};">${r.online ? 'online' : 'offline'}</span></td>
             <td>${r.error_code !== null ? `<code style="font-size:0.82rem;">${r.error_code}</code>` : '<span style="color:var(--text-muted)">—</span>'}</td>
             <td style="${r.is_error ? 'color:var(--danger);font-weight:600;' : 'color:var(--success,#4ade80);'}">${r.error_label || (r.error_code === null ? 'Not yet queried' : '—')}</td>
           </tr>`).join('')}
       </tbody>
-    </table>`;
+    </table></div>`;
+}
+
+async function clearStats() {
+  if (!confirm('Delete all camera event history (uptime, incidents, timeline)? This cannot be undone.')) return;
+  const r = await authedFetch('/api/monitoring/events', { method: 'DELETE' });
+  if (r.ok) {
+    loadAll();
+  } else {
+    alert('Failed to clear statistics.');
+  }
 }
 
 function loadAll() {
@@ -288,6 +341,12 @@ function loadAll() {
 window.addEventListener('DOMContentLoaded', () => {
   loadAll();
   setInterval(loadAll, 30000);
+});
+
+document.addEventListener('ccd:role', e => {
+  if (e.detail.role === 'admin') {
+    document.getElementById('clearStatsBtn').style.display = '';
+  }
 });
 </script>
 <script src="/static/nav.js"></script>

@@ -19,9 +19,16 @@ from app.cameras import get_driver
 from app.config import CAMERA_STATUS_TTL, CAMERA_INFO_TTL, CAMERA_POLL_INTERVAL, FAILURE_THRESHOLD
 from app.log import log_event
 
-# Throttle: only re-fetch #RER error for a given IP if more than this many seconds have passed.
-_ERROR_POLL_TTL = 60.0
+# Error polling is non-critical — poll each camera at most once per 5 minutes,
+# and query at most 3 cameras per status cycle to stagger network load.
+_ERROR_POLL_TTL = 300.0
+_ERROR_POLL_BATCH = 3
 _error_poll_ts: dict[str, float] = {}
+
+# BMD recording/drive status — poll once per minute, 2 cameras per cycle.
+_BMD_POLL_TTL = 60.0
+_BMD_POLL_BATCH = 2
+_bmd_poll_ts: dict[str, float] = {}
 
 
 # ── Event persistence ─────────────────────────────────────────────────────────
@@ -186,17 +193,21 @@ async def async_camera_status() -> dict:
     for ip, status, latency in results:
         state.camera_status_cache.setdefault(ip, {}).update({"status": status, "latency": latency})
 
-    # Fetch #RER error for online Panasonic cameras (throttled to _ERROR_POLL_TTL)
+    # Fetch #RER error for online Panasonic cameras.
+    # Throttled to _ERROR_POLL_TTL per camera; at most _ERROR_POLL_BATCH per cycle
+    # (oldest-due first) to spread requests across many status cycles.
     from app.cameras.panasonic import get_rer_error
     now_ts = _time.time()
-    error_targets = [
-        (cam["url"],)
+    eligible = [
+        (cam["url"], _error_poll_ts.get(cam["url"], 0))
         for cams in state.location_map.values()
         for cam in cams
         if cam.get("camera_type", "panasonic") == "panasonic"
         and state.camera_status_cache.get(cam["url"], {}).get("status") == "online"
         and now_ts - _error_poll_ts.get(cam["url"], 0) > _ERROR_POLL_TTL
     ]
+    eligible.sort(key=lambda x: x[1])  # oldest first
+    error_targets = [(ip,) for ip, _ in eligible[:_ERROR_POLL_BATCH]]
     if error_targets:
         error_results = await asyncio.gather(
             *[get_rer_error(ip) for (ip,) in error_targets],
@@ -209,6 +220,33 @@ async def async_camera_status() -> dict:
             _error_poll_ts[ip] = now_ts
             state.camera_error_cache[ip] = {"code": code, "label": label, "ts": now_ts}
             state.camera_status_cache.setdefault(ip, {}).update({"error_code": code, "error_label": label})
+
+    # Poll BMD cameras for recording state + drive usage (for dashboard warning banner).
+    from app.cameras.blackmagic import BlackmagicDriver as _BmdDriver
+    _bmd_driver = _BmdDriver()
+    bmd_eligible = [
+        (cam["url"], _bmd_poll_ts.get(cam["url"], 0))
+        for cams in state.location_map.values()
+        for cam in cams
+        if cam.get("camera_type") == "blackmagic"
+        and state.camera_status_cache.get(cam["url"], {}).get("status") == "online"
+        and now_ts - _bmd_poll_ts.get(cam["url"], 0) > _BMD_POLL_TTL
+    ]
+    bmd_eligible.sort(key=lambda x: x[1])
+    bmd_targets = [ip for ip, _ in bmd_eligible[:_BMD_POLL_BATCH]]
+    if bmd_targets:
+        bmd_results = await asyncio.gather(
+            *[_bmd_driver.get_recording_status(ip) for ip in bmd_targets],
+            return_exceptions=True,
+        )
+        for ip, result in zip(bmd_targets, bmd_results):
+            if isinstance(result, Exception):
+                continue
+            _bmd_poll_ts[ip] = now_ts
+            state.camera_status_cache.setdefault(ip, {}).update({
+                "bmd_recording": result.get("recording", False),
+                "bmd_drive_used_pct": result.get("drive_used_pct"),
+            })
 
     # Build full status payload
     status_data: dict = {}
@@ -228,6 +266,8 @@ async def async_camera_status() -> dict:
                 "version": cam.get("version", ""),
                 "error_code": cached.get("error_code"),
                 "error_label": cached.get("error_label"),
+                "bmd_recording": cached.get("bmd_recording"),
+                "bmd_drive_used_pct": cached.get("bmd_drive_used_pct"),
             }
 
     # Detect transitions and handle side-effects (A, C)

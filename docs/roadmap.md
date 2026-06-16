@@ -719,6 +719,144 @@ Implemented after live multi-camera testing revealed that the monitoring page wa
 
 ---
 
+## v1.7.0 — UI Polish, BMD Name, Monitoring Flush & Alert Detail
+
+Addresses GitHub issues #42, #37, #44 (partial) filed after live testing.
+
+---
+
+### 1 — BMD camera name from `deviceName` (#42)
+
+**Problem:** BMD cameras showed blank title next to their number on the dashboard. `get_info()` returned an empty `title` field; only `productName` (model) was populated from `/system/product`.
+
+**Fix:** `BlackmagicDriver.get_info()` now sets `title = data.get("deviceName", "")` so the user-configured device name (set on the camera's web UI) appears as the subtitle, consistent with Panasonic TITLE and Sony CameraName.
+
+**Files:** `app/cameras/blackmagic.py`
+
+---
+
+### 2 — Monitoring stats flush (#37)
+
+**Problem:** Uptime history, incident counts, and event timeline accumulated forever. After a major network change or camera replacement, operators had no way to reset statistics to start fresh.
+
+**Fix:**
+- `DELETE /api/monitoring/events` — admin-only endpoint that deletes all `CameraEvent` rows.
+- "Clear Statistics" button appears in the monitoring page period selector row for admins (hidden for non-admins via `ccd:role` event). Confirmation dialog before delete.
+
+**Files:** `app/routes/monitoring.py`, `static/monitoring.html`
+
+---
+
+### 3 — UI clean-up: IP truncation, clickable links, scrollbars, layout (#44 partial)
+
+**Problem:** Long FQDNs overflowed table cells and broke alignment. IP addresses were not consistently clickable to open the camera web UI. Default browser scrollbar was visually inconsistent with the app theme. Monitoring page had the error status table at full width while the event timeline sat below it, making them hard to compare.
+
+**Fixes:**
+- Global `.ip-link` CSS class in `app.css`: `text-overflow:ellipsis`, `max-width:180px`, `overflow:hidden`, linkable with `color:var(--accent-2)`. Applied to dashboard, edit.html, monitoring.html, bmd.html, discovery.html.
+- Custom `::-webkit-scrollbar` rules in `app.css` (6px width, surface-2 track, border-colour thumb). Firefox `scrollbar-width:thin` fallback.
+- Monitoring page: Panasonic error status and event timeline moved into a 2-column grid (same width, equal height). Both use `.scrollable-table` with `max-height:380px`.
+- Worst uptime table also wrapped in `.scrollable-table`.
+
+**Files:** `static/css/app.css`, `static/index.html`, `static/edit.html`, `static/bmd.html`, `static/discovery.html`, `static/monitoring.html`
+
+---
+
+### 4 — Camera type breakdown hover on fleet counters (#44)
+
+**Problem:** The "Total / Online / Offline" stat chips showed raw counts with no breakdown by camera type, making it hard to know how many Panasonic vs Sony vs BMD cameras are online at a glance.
+
+**Fix:** Each stat chip gets a `title` tooltip computed from `clientStatusCache` (dashboard) and location data (monitoring): e.g. `"panasonic: 120, sony: 2, blackmagic: 1"`. Hovering any chip shows the breakdown. No additional API calls — computed from cached state.
+
+**Files:** `static/index.html`, `static/monitoring.html`
+
+---
+
+### 5 — Camera error detail modal + BMD drive warning (#44)
+
+**Problem:** The Panasonic error banner showed a brief summary text with a link to the monitoring page. Users had to navigate away to see which specific cameras had errors. No warning existed for BMD cameras running out of drive space while recording.
+
+**Fixes:**
+- Banner gains a "Details" button that opens an inline modal showing full error details per camera: number, IP (clickable), location, error code, description.
+- `BlackmagicDriver.get_recording_status(ip)` — new lightweight method that calls `/transports/0/record` + `/media/workingset` to return `{recording, drive_used_pct}`.
+- `status.py` polls this for online BMD cameras every 60 s (2 cameras per cycle, oldest-first), stores `bmd_recording` + `bmd_drive_used_pct` in `camera_status_cache`, includes in WS broadcast.
+- Dashboard `_updateErrorBanner()` checks both Panasonic errors and BMD cameras with `recording=true` and `drive_used_pct > 80`. Modal shows separate sections for each alert type.
+- Clicking the modal backdrop closes it.
+
+**Files:** `app/cameras/blackmagic.py`, `app/services/status.py`, `static/index.html`
+
+---
+
+### 6 — Scene settings rewrite: 3 scenes, custom names, parameter editor (#44)
+
+**Problem:** Scene settings showed 2 hardcoded cards labelled "Day (Scene 1)" and "IR / Night (Scene 2)". UE150 supports 3 scene files. Names were not user-editable, and there was no in-page parameter editor — operators had to know raw Panasonic command strings.
+
+**Fixes:**
+- `static/scene_settings.html` rewritten with 3 scene cards (Scene 1/2/3).
+- Each card shows a summary of all current parameter values.
+- Edit button expands an inline panel with dropdowns for: Iris Mode, Shutter, Gain, ND Filter, WB Mode, Colour Temp, Gamma, Detail, DRS, DNR, Day/Night.
+- Scene name is editable per card; saved alongside the command list.
+- `GET /api/scene_config` returns all 3 configs (falling back to defaults). `PUT /api/scene_config/{n}` persists to `AppSetting` as JSON. `PUT` with `{reset: true}` deletes the row to restore defaults.
+- Apply button sends saved commands to all online cameras + `XSF:{n}` to activate the scene file.
+
+**Files:** `app/routes/scenes.py`, `static/scene_settings.html`
+
+---
+
+### 7 — Panasonic #RER error poll stagger & error code fix (#26)
+
+**Problem:** `#RER` was polled on every 10-second cycle for all Panasonic cameras, adding network load even though errors are rare. Error code 31 was labelled "CAM Life-monitoring Error" (offset in the SDK table); correct label is "Fan 1 Error".
+
+**Fixes:**
+- `_ERROR_POLL_TTL = 300 s` — only poll a camera's error status if it hasn't been polled in the last 5 minutes.
+- `_ERROR_POLL_BATCH = 3` — at most 3 cameras polled per cycle; eligible cameras sorted oldest-first to spread load evenly.
+- `_RER_ERRORS["31"]` corrected to `"Fan 1 Error"`.
+
+**Files:** `app/services/status.py`, `app/cameras/panasonic.py`
+
+---
+
+### 8 — User management: page access chips for admin users (#43)
+
+**Problem:** The user management page showed page-access chips only for non-admin users. Admin rows had no visual indication of which pages they could access, making it appear they had no access at all.
+
+**Fix:** Page chips now rendered for all users. Admin chips are dimmed (`opacity:0.55`) and disabled to signal that admin access is unrestricted but not changeable at the page level.
+
+**Files:** `static/users.html`
+
+---
+
+### 9 — Monitoring layout and horizontal scroll (#44)
+
+**Problem:** Current camera status and worst uptime cameras expanded to arbitrary heights, overlapping the cards below. Error status and event timeline were side-by-side in a 2-column grid, making both narrow. The page caused horizontal scrollbar due to a 1200px `max-width` override.
+
+**Fixes:**
+- Camera status and worst uptime cards fixed at `height:380px`, both scrollable independently.
+- Panasonic error status and event timeline moved to full-width stacked cards (one below the other), matching the full page width.
+- `max-width:1200px` inline override removed; page now uses the default `.ccd-page` width of 1400px.
+- `overflow-x:hidden` added to `body` in `app.css` to prevent horizontal scrollbar on any page.
+
+**Files:** `static/monitoring.html`, `static/css/app.css`
+
+---
+
+## v1.7.0 Priority table
+
+| # | Item | Effort | Status |
+|---|------|--------|--------|
+| 1 | BMD deviceName as camera title | 5 min | Done |
+| 2 | Monitoring stats flush | 20 min | Done |
+| 3 | IP truncation + clickable + scrollbar + layout | 30 min | Done |
+| 4 | Camera type hover breakdown | 15 min | Done |
+| 5 | Error detail modal + BMD drive warning | 45 min | Done |
+| 6 | Scene settings rewrite (3 scenes, editor) | 90 min | Done |
+| 7 | Error poll stagger + error code fix | 20 min | Done |
+| 8 | User management page chips for admins | 15 min | Done |
+| 9 | Monitoring layout + horizontal scroll fix | 20 min | Done |
+
+> **Status:** All items implemented in v1.7.0. GitHub issues #37, #42, #44 closed; #26 fully resolved.
+
+---
+
 ## Future items (unversioned)
 
 - **Routing tally overlay on dashboard:** Re-add `fetchTally()` and `applyTally()` to `index.html` once routing is configured in the target environment. The `.tally-pgm` / `.tally-pvw` / `.tally-pip` CSS and `GET /api/routing/tally` backend endpoint are already implemented. The frontend polling was removed in v1.5.0 because routing is not yet active. Restore the Routing nav link and tally polling in the same commit.

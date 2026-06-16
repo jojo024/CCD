@@ -157,9 +157,7 @@
       tr.innerHTML = `
         <td>${cam.number || '—'}</td>
         <td>${cam.name || '<span style="color:var(--text-dim)">—</span>'}</td>
-        <td><a href="http://${cam.ip}" target="_blank" style="color:var(--accent-2);text-decoration:none;"
-               onmouseover="this.style.textDecoration='underline'" onmouseout="this.style.textDecoration='none'"
-               onclick="event.stopPropagation()">${cam.ip}</a></td>
+        <td><a href="http://${cam.ip}" target="_blank" class="ip-link" onclick="event.stopPropagation()" title="${cam.ip}">${cam.ip}</a></td>
         <td>${cam.location}</td>
         <td><span class="badge badge-type">${cam.camera_type}</span></td>
         <td style="color:var(--text-muted);font-size:0.8rem;">${cam.colour || '—'}</td>

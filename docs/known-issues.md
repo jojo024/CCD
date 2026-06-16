@@ -18,6 +18,27 @@ Updated as issues are discovered or resolved. Bugs fixed in the June 2026 rework
 
 ---
 
+## Resolved Active Issues (v1.7.0)
+
+| Date | Issue | Fix |
+|---|---|---|
+| 2026-06-16 | BMD cameras showed blank name/title on dashboard — `get_info()` populated `model` from `productName` but left `title` empty | `title` now set from `deviceName` field in `/system/product` response |
+| 2026-06-16 | No way to reset monitoring statistics — uptime history and incident counts accumulated forever | `DELETE /api/monitoring/events` (admin only) + "Clear Statistics" button on monitoring page |
+| 2026-06-16 | Long FQDNs overflowed table cells in all tabs, breaking row alignment | Global `.ip-link` CSS class with `text-overflow:ellipsis; max-width:180px` applied to all IP/hostname cells |
+| 2026-06-16 | IPs not consistently clickable across pages | `.ip-link` is an `<a target="_blank">` pointing to `http://{ip}`; applied to dashboard, edit.html, bmd.html, discovery.html, monitoring.html |
+| 2026-06-16 | Default browser scrollbar visually inconsistent with dark/light theme | Custom `::-webkit-scrollbar` (6px, surface-2 track, border thumb) added to `app.css`; Firefox `scrollbar-width:thin` fallback |
+| 2026-06-16 | Panasonic error table and event timeline shown side-by-side in narrow columns | Moved to full-width stacked cards; current camera status and worst uptime remain side-by-side at fixed 380px height with independent scroll |
+| 2026-06-16 | Fleet counter chips showed raw counts with no camera-type breakdown | Hover `title` tooltip computed from cached status, e.g. `"panasonic: 120, sony: 2, blackmagic: 1"` |
+| 2026-06-16 | Camera error banner text-only with link to monitoring — required page navigation to see details | "Details" button opens inline modal with full error table (number, IP, location, code, description) |
+| 2026-06-16 | No warning when BMD camera nears full drive while recording | `get_recording_status(ip)` polls drive space; stored in `camera_status_cache`; dashboard banner and modal show warning when `drive_used_pct > 80` and recording |
+| 2026-06-16 | Scene settings showed 2 hardcoded cards (Day / IR Night); no in-page parameter editor; only 2 of 3 UE150 scene files accessible | Full rewrite: 3 scene cards, editable names, inline parameter editor with dropdowns, per-scene save/reset, configs persisted to `AppSetting` |
+| 2026-06-16 | Panasonic `#RER` error polled every 10 s for all cameras — unnecessary network load | Poll TTL raised to 300 s; max 3 cameras per cycle sorted oldest-first |
+| 2026-06-16 | Panasonic error code 31 labelled "CAM Life-monitoring Error" — correct label is "Fan 1 Error" | `_RER_ERRORS["31"]` corrected; surrounding entries 27–32 verified against SDK |
+| 2026-06-16 | User management showed no page-access chips for admin users, making access state ambiguous | Admin chips now rendered dimmed/disabled to show unrestricted access |
+| 2026-06-16 | Monitoring page caused horizontal scrollbar; camera status cards overlapped cards below | Fixed-height cards (380px) with flex scroll; `max-width` override removed; `overflow-x:hidden` on body |
+
+---
+
 ## Resolved Active Issues (v1.6.0)
 
 | Date | Issue | Fix |

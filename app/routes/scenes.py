@@ -1,16 +1,43 @@
 import asyncio
+import json
 import os
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 import aiohttp
+from sqlmodel import select
 
 import app.state as state
 from app.config import BASE_DIR
+from app.db import get_session
+from app.db_models import AppSetting
 from app.log import log_event, log_error
+from app.routes.auth import require_auth
 from app.services.status import update_models
 from app.services.inventory import download_all_scenes, upload_scene_to_camera
 
 router = APIRouter()
+
+# Default command list applied to all scene numbers unless overridden in AppSetting.
+# Day/Night is appended per-scene: D60=Day for scene 1&3, D61=IR Night for scene 2.
+_DEFAULT_COMMANDS = [
+    ("aw_cam", "ORS:0",          "Iris Mode = Manual"),
+    ("aw_cam", "OSJ:03:0",       "Shutter = Off"),
+    ("aw_cam", "OGU:08",         "Gain = 0 dB"),
+    ("aw_cam", "OSD:69:03",      "AGC Max Gain = 18 dB"),
+    ("aw_cam", "OFT:0",          "ND Filter = Through"),
+    ("aw_cam", "OAW:9",          "WB Mode = VAR"),
+    ("aw_cam", "OSI:20:00FA0:0", "Colour Temp = 4000K"),
+    ("aw_cam", "OSJ:0C:0",       "AWB Gain Offset = Off"),
+    ("aw_cam", "ODT:0",          "Detail = Off"),
+    ("aw_cam", "OSE:72:0",       "Gamma = HD"),
+    ("aw_cam", "OSE:33:0",       "DRS = Off"),
+    ("aw_cam", "OSI:40:0",       "HLG Knee = Off"),
+    ("aw_cam", "OSA:2E:0",       "White Clip = Off"),
+    ("aw_cam", "OSD:3A:01",      "DNR = Low"),
+]
+
+_DEFAULT_SCENE_NAMES = {1: "Scene 1", 2: "Scene 2", 3: "Scene 3"}
+_DEFAULT_DAY_NIGHT   = {1: "%23D60", 2: "%23D61", 3: "%23D60"}
 
 _DEFAULT_SCENE_COMMANDS = [
     ("aw_cam", "ORS:0",          "Iris Mode = Manual"),
@@ -28,6 +55,59 @@ _DEFAULT_SCENE_COMMANDS = [
     ("aw_cam", "OSA:2E:0",       "White Clip = Off"),
     ("aw_cam", "OSD:3A:01",      "DNR = Low"),
 ]
+
+
+def _default_scene_config(n: int) -> dict:
+    """Build the default config dict for scene n."""
+    dn_cmd = _DEFAULT_DAY_NIGHT[n]
+    cmds = [{"endpoint": e, "cmd": c, "label": l} for e, c, l in _DEFAULT_COMMANDS]
+    dn_label = "Day/Night = Day" if dn_cmd == "%23D60" else "Day/Night = IR Night"
+    cmds.append({"endpoint": "aw_ptz", "cmd": dn_cmd, "label": dn_label})
+    return {"name": _DEFAULT_SCENE_NAMES[n], "commands": cmds}
+
+
+@router.get("/api/scene_config", dependencies=[Depends(require_auth)])
+def get_scene_config():
+    """Return all 3 scene configurations. Falls back to defaults if not saved."""
+    with get_session() as session:
+        rows = {r.key: r.value for r in session.exec(
+            select(AppSetting).where(
+                AppSetting.key.in_(["scene_1_config", "scene_2_config", "scene_3_config"])
+            )
+        ).all()}
+    result = {}
+    for n in (1, 2, 3):
+        key = f"scene_{n}_config"
+        if key in rows:
+            try:
+                result[n] = json.loads(rows[key])
+                continue
+            except Exception:
+                pass
+        result[n] = _default_scene_config(n)
+    return result
+
+
+@router.put("/api/scene_config/{scene_num}", dependencies=[Depends(require_auth)])
+def save_scene_config(scene_num: int, payload: dict):
+    if scene_num not in (1, 2, 3):
+        raise HTTPException(status_code=400, detail="scene_num must be 1, 2 or 3")
+    key = f"scene_{scene_num}_config"
+    with get_session() as session:
+        row = session.get(AppSetting, key)
+        if payload.get("reset"):
+            if row is not None:
+                session.delete(row)
+                session.commit()
+            log_event("SCENE_CONFIG", f"Scene {scene_num} reset to defaults")
+            return {"status": "reset"}
+        if row is None:
+            row = AppSetting(key=key)
+        row.value = json.dumps(payload)
+        session.add(row)
+        session.commit()
+    log_event("SCENE_CONFIG", f"Scene {scene_num} saved: {payload.get('name')}")
+    return {"status": "saved"}
 
 
 @router.post("/apply_scene_settings")
