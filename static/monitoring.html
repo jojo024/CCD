@@ -120,6 +120,25 @@
     </div>
   </div>
 
+  <!-- Most used cameras by PGM tally time (full width) -->
+  <div class="card">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.75rem;">
+      <div class="section-title" style="margin-bottom:0;">Most used cameras — PGM tally time</div>
+      <div style="display:flex;gap:0.5rem;align-items:center;">
+        <span style="font-size:0.75rem;color:var(--text-muted);">Period:</span>
+        <select id="usagePeriod" onchange="loadMostUsed()" class="ccd-input" style="width:auto;font-size:0.8rem;">
+          <option value="24h">Last 24h</option>
+          <option value="7d" selected>Last 7 days</option>
+          <option value="30d">Last 30 days</option>
+        </select>
+        <button class="btn btn-ghost btn-sm" onclick="downloadUsageCSV()">Download CSV</button>
+      </div>
+    </div>
+    <div class="scrollable-table">
+      <div id="mostUsed"><div class="empty">Loading…</div></div>
+    </div>
+  </div>
+
 </div>
 
 <script>
@@ -330,12 +349,43 @@ async function clearStats() {
   }
 }
 
+async function loadMostUsed() {
+  const period = document.getElementById('usagePeriod').value;
+  const el = document.getElementById('mostUsed');
+  const r = await authedFetch(`/api/monitoring/most-used?period=${period}&limit=100`);
+  if (!r.ok) { el.innerHTML = '<div class="empty">Failed to load</div>'; return; }
+  const rows = await r.json();
+  if (!rows.length) {
+    el.innerHTML = '<div class="empty">No tally data recorded yet — requires TSL UMD to be configured and active</div>';
+    return;
+  }
+  el.innerHTML = `<table class="mt">
+    <thead><tr><th>#</th><th>Camera</th><th>Location</th><th>PGM Time</th><th>PGM Count</th><th>PVW Time</th></tr></thead>
+    <tbody>
+      ${rows.map((r, i) => `<tr>
+        <td style="color:var(--text-muted)">${i + 1}</td>
+        <td>${r.number ? r.number + ' · ' : ''}<a href="http://${r.ip}" target="_blank" class="ip-link">${r.ip}</a></td>
+        <td style="color:var(--text-muted)">${r.location}</td>
+        <td style="font-weight:600;color:var(--accent-2)">${r.pgm_time_human}</td>
+        <td style="color:var(--text-muted)">${r.pgm_count}×</td>
+        <td style="color:var(--text-muted)">${r.pvw_time_human}</td>
+      </tr>`).join('')}
+    </tbody>
+  </table>`;
+}
+
+function downloadUsageCSV() {
+  const period = document.getElementById('usagePeriod').value;
+  window.location.href = `/api/monitoring/usage.csv?period=${period}`;
+}
+
 function loadAll() {
   loadFleet();
   loadCurrentStatus();
   loadWorst();
   loadTimeline();
   loadErrors();
+  loadMostUsed();
 }
 
 window.addEventListener('DOMContentLoaded', () => {

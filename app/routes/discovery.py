@@ -15,7 +15,7 @@ from sqlmodel import select
 from app.db import get_session
 from app.db_models import AppSetting, Camera, CAM_TYPE_TO_DRIVER
 from app.services import discovery as discovery_svc
-from app.services.technitium import add_a_record
+from app.services.technitium import add_a_record, test_connection, sync_cameras_to_dns
 from app.services.inventory import load_from_db
 from app.log import log_event
 
@@ -138,3 +138,29 @@ async def dismiss_candidate(data: dict):
         raise HTTPException(status_code=400, detail="ip required")
     removed = await discovery_svc.dismiss_pending(ip)
     return {"status": "dismissed" if removed else "not_found"}
+
+
+@router.post("/technitium/test")
+async def technitium_test():
+    settings = _load_settings()
+    url   = settings.get("technitium_url", "")
+    token = settings.get("technitium_token", "")
+    if not (url and token):
+        return {"ok": False, "error": "Technitium URL and API token not configured"}
+    return await test_connection(url, token)
+
+
+@router.post("/technitium/sync")
+async def technitium_sync():
+    settings = _load_settings()
+    url   = settings.get("technitium_url", "")
+    token = settings.get("technitium_token", "")
+    zone  = settings.get("technitium_zone", "")
+    if not (url and token and zone):
+        return {"ok": False, "error": "Technitium URL, token, and zone must all be configured"}
+    with get_session() as session:
+        cameras = session.exec(select(Camera)).all()
+    cam_list = [{"name": c.name, "ip": c.ip} for c in cameras]
+    result = await sync_cameras_to_dns(url, token, zone, cam_list)
+    log_event("TECHNITIUM_SYNC", f"synced={len(result['synced'])} skipped={len(result['skipped'])} failed={len(result['failed'])}")
+    return result

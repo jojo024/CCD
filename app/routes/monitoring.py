@@ -9,10 +9,13 @@ GET /api/monitoring/timeline             — all events across fleet, newest fir
 GET /api/monitoring/fleet                — summary stats for the dashboard header
 """
 
+import csv
+import io
 import time
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, Query
+from fastapi.responses import StreamingResponse
 from sqlmodel import select, col, delete
 
 from app.db import get_session
@@ -374,6 +377,31 @@ def flush_events():
         session.exec(delete(CameraEvent))
         session.commit()
     return {"status": "cleared"}
+
+
+# ── Usage CSV export ─────────────────────────────────────────────────────────
+
+@router.get("/usage.csv")
+def usage_csv(period: str = Query(default="7d")):
+    """Download camera usage ranked by PGM tally time as CSV."""
+    rows = most_used(period=period, limit=100)
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["Rank", "Camera Number", "IP", "Location", "PGM Time", "PGM Seconds", "PGM Count", "PVW Time", "PVW Seconds"])
+    for i, r in enumerate(rows, 1):
+        writer.writerow([
+            i, r.get("number", ""), r.get("ip", ""), r.get("location", ""),
+            r.get("pgm_time_human", ""), r.get("pgm_seconds", 0),
+            r.get("pgm_count", 0),
+            r.get("pvw_time_human", ""), r.get("pvw_seconds", 0),
+        ])
+    buf.seek(0)
+    filename = f"ccd-usage-{period}.csv"
+    return StreamingResponse(
+        iter([buf.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────

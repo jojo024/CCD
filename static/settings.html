@@ -22,12 +22,7 @@
       return ({"01":"0","04":"0","07":"0","0A":"0","10":"0","14":"0","16":"0","17":"0","19":"0","1B":"0","02":"1","05":"1","08":"1","11":"1","15":"1","18":"1","1A":"1","21":"2","22":"2","23":"3"})[hex.toUpperCase()] || "";
     }
     let cameraStatus = [];
-    function updateCameraStatus(data) { cameraStatus = Object.values(data || {}); checkFormatMismatches(); }
-    function connectStatusWS() {
-      const ws = new WebSocket("ws://" + window.location.host + "/ws/status");
-      ws.onmessage = e => { try { const d = JSON.parse(e.data); if (d.type === "status") updateCameraStatus(d.data); } catch{} };
-      ws.onclose = () => setTimeout(connectStatusWS, 5000);
-    }
+    window.updateCameraStatus = function(data) { cameraStatus = Object.values(data || {}); checkFormatMismatches(); }
     function wait(ms) { return new Promise(r => setTimeout(r, ms)); }
 
     async function checkFormatMismatches() {
@@ -118,7 +113,6 @@
       const last = localStorage.getItem("lastFormat");
       if (last && formats[last]) sel.value = last;
       await fetch("/refresh_camera_info", {method:"POST"});
-      connectStatusWS();
     };
   </script>
 </head>
@@ -165,6 +159,10 @@
 
 <script type="module">
   import { setupDarkMode, toggleDarkMode } from '/static/theme.js';
+  import { connectStatusWS } from '/static/ws.js';
+  connectStatusWS(function (data) {
+    window.updateCameraStatus && window.updateCameraStatus(data);
+  });
   setupDarkMode();
   window.toggleDarkMode = toggleDarkMode;
 </script>

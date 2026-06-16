@@ -2,6 +2,19 @@
 
 ---
 
+## [v1.8.0] — 2026-06-16
+
+### Added
+- **Tally breathing indicator on dashboard** (`static/index.html`, `app/services/status.py`): A small dot overlaid on the camera icon pulses red (PGM) or green (PVW) when the camera is live on tally. `tally_pgm` / `tally_pvw` booleans added to the WebSocket status broadcast from `state.tally_state`, updated every 10s. No extra poll — derived from the existing TSL/SW-P08/Ember+ tally state. Requires TSL UMD or a routing protocol configured under `/routing`.
+- **Camera usage tracking in monitoring** (`static/monitoring.html`, `app/routes/monitoring.py`): "Most used cameras — PGM tally time" table restored to the monitoring page, ranked by accumulated PGM tally time over a user-selectable period (24h / 7d / 30d). Shows PGM time, PGM cut count, and PVW time per camera.
+- **Usage CSV export** (`app/routes/monitoring.py`): `GET /api/monitoring/usage.csv?period=...` downloads all tally usage data as a spreadsheet. "Download CSV" button on the monitoring page triggers it.
+- **Technitium Test + Sync** (`app/services/technitium.py`, `app/routes/discovery.py`, `static/discovery.html`): "Test Technitium" button pings the configured server (`POST /api/discovery/technitium/test`) and reports success/error inline. "Sync Cameras to DNS" (`POST /api/discovery/technitium/sync`) creates A records for all cameras with a non-IP name field and shows a synced/skipped/failed count.
+
+### Fixed
+- **WebSocket heartbeat dot missing on non-dashboard pages** (`static/ws.js`, `static/nav.js`, `static/settings.html`): The nav-brand animated dot (connected / stale / disconnected) was only active on pages that explicitly imported `ws.js`. `nav.js` now auto-starts the heartbeat via a dynamic import after page load, skipping it if the page already called `connectStatusWS()`. `settings.html` was using a bare `new WebSocket` with no ping/pong or stale detection; replaced with the proper `ws.js` import.
+
+---
+
 ## [v1.7.0] — 2026-06-16
 
 ### Added

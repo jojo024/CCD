@@ -90,6 +90,45 @@ async def add_a_record(base_url: str, token: str, zone: str, name: str, ip: str)
         return False
 
 
+async def test_connection(base_url: str, token: str) -> dict:
+    """
+    Verify connectivity and auth by hitting /api/settings/get.
+    Returns {"ok": bool, "version": str|None, "error": str|None}.
+    """
+    url = f"{base_url.rstrip('/')}/api/settings/get"
+    try:
+        async with aiohttp.ClientSession() as session:
+            async with session.get(
+                url, params={"token": token},
+                timeout=aiohttp.ClientTimeout(total=5),
+            ) as r:
+                data = await r.json(content_type=None)
+                if r.status == 200 and data.get("status") == "ok":
+                    version = data.get("response", {}).get("dnsServerDomain")
+                    return {"ok": True, "version": version, "error": None}
+                return {"ok": False, "version": None, "error": data.get("errorMessage", f"HTTP {r.status}")}
+    except Exception as e:
+        return {"ok": False, "version": None, "error": str(e)}
+
+
+async def sync_cameras_to_dns(base_url: str, token: str, zone: str, cameras: list[dict]) -> dict:
+    """
+    Upsert A records for cameras that have a non-IP name field.
+    cameras: list of {"name": str, "ip": str}
+    Returns {"synced": [...name], "skipped": [...name], "failed": [...name]}.
+    """
+    synced, skipped, failed = [], [], []
+    for cam in cameras:
+        name = (cam.get("name") or "").strip()
+        ip   = (cam.get("ip")   or "").strip()
+        if not name or not ip or name == ip:
+            skipped.append(name or ip)
+            continue
+        ok = await add_a_record(base_url, token, zone, name, ip)
+        (synced if ok else failed).append(name)
+    return {"synced": synced, "skipped": skipped, "failed": failed}
+
+
 async def delete_a_record(base_url: str, token: str, zone: str, name: str) -> bool:
     """Delete an A record for {name}.{zone}. Returns True on success."""
     domain = f"{name}.{zone}" if not name.endswith(f".{zone}") else name

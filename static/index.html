@@ -17,8 +17,13 @@
     /* Item 4: Tally overlays */
 
     .cam-row.cam-maintenance { opacity:0.55; }
-
     .maintenance-badge { display:inline-block; font-size:0.65rem; color:var(--text-muted); margin-left:4px; vertical-align:middle; }
+
+    .tally-indicator { width:8px; height:8px; border-radius:50%; display:inline-block; flex-shrink:0; }
+    .tally-indicator.tally-off { background:transparent; }
+    .tally-indicator.tally-pgm { background:#ef4444; animation:tally-breath 1s ease-in-out infinite; }
+    .tally-indicator.tally-pvw { background:#22c55e; animation:tally-breath 1.5s ease-in-out infinite; }
+    @keyframes tally-breath { 0%,100%{opacity:0.35;transform:scale(0.75)} 50%{opacity:1;transform:scale(1.25)} }
   </style>
   <script type="module">
     import { setupDarkMode, toggleDarkMode } from '/static/theme.js';
@@ -202,6 +207,14 @@
         dot.style.background = color;
         dot.title = st.status === 'online' ? `Online (${st.latency}ms)` : 'Offline';
       });
+
+      // Tally breathing indicator
+      if ('tally_pgm' in st || 'tally_pvw' in st) {
+        document.querySelectorAll(`[data-tally="${ip}"]`).forEach(el => {
+          el.className = 'tally-indicator ' + (st.tally_pgm ? 'tally-pgm' : st.tally_pvw ? 'tally-pvw' : 'tally-off');
+          el.title = st.tally_pgm ? 'On PGM' : st.tally_pvw ? 'On PVW' : '';
+        });
+      }
     }
 
     // Count from full cache; use fleetTotal so WS deltas don't change the Total chip.
@@ -390,6 +403,8 @@
                    onerror="this.src='/static/icon.png'"/>
               <span class="status-dot" data-key="${cam.url}"
                     style="position:absolute;top:0;right:0;"></span>
+              <span class="tally-indicator tally-off" data-tally="${cam.url}"
+                    style="position:absolute;bottom:0;right:0;" title=""></span>
             </div>
             <div>
               <div style="font-size:0.875rem;font-weight:600;">${cam.number}${cam.title ? ' · ' + cam.title : ''}</div>

@@ -268,6 +268,8 @@ async def async_camera_status() -> dict:
                 "error_label": cached.get("error_label"),
                 "bmd_recording": cached.get("bmd_recording"),
                 "bmd_drive_used_pct": cached.get("bmd_drive_used_pct"),
+                "tally_pgm": state.tally_state.get(ip, {}).get("pgm", False),
+                "tally_pvw": state.tally_state.get(ip, {}).get("pvw", False),
             }
 
     # Detect transitions and handle side-effects (A, C)

@@ -95,3 +95,13 @@ window.authedFetch = async function (url, opts) {
   }
   return res;
 };
+
+// Auto-start the nav-dot heartbeat on pages that don't import ws.js themselves.
+// setTimeout fires after module/deferred scripts run, so _ccdWSStarted is already
+// set if the page called connectStatusWS() in its own module script.
+setTimeout(function () {
+  if (window._ccdWSStarted) return;
+  import('/static/ws.js').then(function (m) {
+    if (!window._ccdWSStarted) m.connectStatusWS(function () {});
+  }).catch(function () {});
+}, 0);

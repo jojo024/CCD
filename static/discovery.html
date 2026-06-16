@@ -69,9 +69,11 @@
       </div>
     </div>
 
-    <div style="display:flex;gap:0.75rem;margin-top:1.25rem;">
+    <div style="display:flex;gap:0.75rem;margin-top:1.25rem;flex-wrap:wrap;align-items:center;">
       <button class="btn btn-primary" onclick="saveSettings()">Save Settings</button>
-      <span id="saveMsg" style="color:var(--success);font-size:0.875rem;align-self:center;"></span>
+      <button class="btn btn-ghost btn-sm" onclick="testTechnitium()">Test Technitium</button>
+      <button class="btn btn-ghost btn-sm" onclick="syncTechnitium()">Sync Cameras to DNS</button>
+      <span id="saveMsg" style="font-size:0.875rem;align-self:center;"></span>
     </div>
   </div>
 
@@ -190,6 +192,36 @@
       msg.style.color = 'var(--danger)';
     }
     setTimeout(() => { msg.textContent = ''; }, 2500);
+  }
+
+  async function testTechnitium() {
+    const msg = document.getElementById('saveMsg');
+    msg.textContent = 'Testing…';
+    msg.style.color = 'var(--text-muted)';
+    const r = await authedFetch('/api/discovery/technitium/test', {method:'POST'});
+    const d = await r.json();
+    if (d.ok) {
+      msg.textContent = 'Connected.';
+      msg.style.color = 'var(--success)';
+    } else {
+      msg.textContent = `Failed: ${d.error}`;
+      msg.style.color = 'var(--danger)';
+    }
+  }
+
+  async function syncTechnitium() {
+    const msg = document.getElementById('saveMsg');
+    msg.textContent = 'Syncing…';
+    msg.style.color = 'var(--text-muted)';
+    const r = await authedFetch('/api/discovery/technitium/sync', {method:'POST'});
+    const d = await r.json();
+    if (d.error) {
+      msg.textContent = `Failed: ${d.error}`;
+      msg.style.color = 'var(--danger)';
+    } else {
+      msg.textContent = `Done — ${d.synced.length} synced, ${d.skipped.length} skipped, ${d.failed.length} failed.`;
+      msg.style.color = d.failed.length ? 'var(--warning)' : 'var(--success)';
+    }
   }
 
   // ── Scan

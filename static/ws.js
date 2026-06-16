@@ -63,7 +63,7 @@ function _connect(callback) {
 }
 
 export function connectStatusWS(callback) {
-  // Only show 'connecting' amber on initial page load, not during reconnects
+  window._ccdWSStarted = true; // tells nav.js not to start a duplicate heartbeat connection
   _setDotState('connecting');
   _connect(callback);
 }
