@@ -1,8 +1,8 @@
 # Camera Control Dashboard (CCD)
 
-Real-time monitoring and control for 150+ PTZ cameras across distributed locations. Browser-based dashboard with WebSocket live updates, multiple protocol support (Panasonic, Sony, Blackmagic), and advanced routing/tally integration.
+Real-time monitoring and control for Panasonic, Sony and BMD cameras across distributed locations. Browser-based dashboard with WebSocket live updates, multiple protocol support and routing/tally integration.
 
-**Current Version:** v1.3.0 (in progress)
+**Current Version:** v1.3.0
 
 ## Quick Start
 
