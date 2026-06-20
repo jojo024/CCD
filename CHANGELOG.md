@@ -14,6 +14,8 @@
 
 ### Changed
 - **`POST /api/update/check`** returns `self_update_supported: false` in dev and Docker so the UI can show an explanatory note instead of a non-functional Apply button.
+- **First-run bootstrap for packaged builds** (`main.py`): When the binary runs for the first time with no `.env` alongside it, CCD now auto-generates a secure random `ADMIN_PASSWORD` and `SECRET_KEY`, writes them to `.env` next to the executable, and prints the generated admin password to stdout. Previously the app crashed immediately with "Default credentials detected". `load_dotenv()` is now passed the exe-directory path explicitly so it works regardless of the user's working directory.
+- **PyInstaller hidden imports** (`.github/workflows/release.yml`): Added `--collect-all websockets` (uvicorn WebSocket implementation) and `--hidden-import=sqlalchemy.dialects.sqlite` to prevent runtime import failures on platforms where PyInstaller's static analysis misses dynamically loaded modules.
 
 ---
 

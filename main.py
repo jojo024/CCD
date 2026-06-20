@@ -1,9 +1,33 @@
 import asyncio
 import os
+import secrets
+import sys
 from contextlib import asynccontextmanager
 
+# ── First-run bootstrap (frozen / packaged builds only) ───────────────────────
+# When running as a PyInstaller binary with no .env alongside the executable,
+# generate secure random credentials so the app starts cleanly out of the box.
+# The generated password is printed once; the user changes it via the UI.
+_dotenv_path: "str | None" = None
+if getattr(sys, "frozen", False):
+    _dotenv_path = os.path.join(os.path.dirname(sys.executable), ".env")
+    if not os.path.exists(_dotenv_path):
+        _admin_pw  = secrets.token_urlsafe(12)
+        _secret_key = secrets.token_hex(32)
+        with open(_dotenv_path, "w") as _f:
+            _f.write(f"ADMIN_PASSWORD={_admin_pw}\n")
+            _f.write(f"SECRET_KEY={_secret_key}\n")
+        _border = "=" * 62
+        print(f"\n{_border}")
+        print("  CCD — First run: credentials generated")
+        print(f"  Admin username : admin")
+        print(f"  Admin password : {_admin_pw}")
+        print(f"  .env written to: {_dotenv_path}")
+        print("  Change the password from the Users page after logging in.")
+        print(f"{_border}\n")
+
 from dotenv import load_dotenv
-load_dotenv()
+load_dotenv(_dotenv_path)   # None = default search (dev/Docker)
 
 import uvicorn
 from fastapi import Depends, FastAPI, Request

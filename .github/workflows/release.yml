@@ -50,8 +50,10 @@ jobs:
             --add-data "CameraSetup.csv${{ matrix.sep }}." \
             --add-data "VERSION${{ matrix.sep }}." \
             --collect-all uvicorn \
+            --collect-all websockets \
             --collect-all zeroconf \
             --hidden-import=anyio._backends._asyncio \
+            --hidden-import=sqlalchemy.dialects.sqlite \
             --hidden-import=email.mime.text \
             --hidden-import=email.mime.multipart \
             main.py
