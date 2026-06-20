@@ -114,6 +114,118 @@
       if (last && formats[last]) sel.value = last;
       await fetch("/refresh_camera_info", {method:"POST"});
     };
+
+    // ── About / Updates ──────────────────────────────────────────────────────
+    let _latestVersion = '';
+    let _releaseUrl = '';
+
+    // Load version info once we know the user's role (nav.js fires ccd:role).
+    document.addEventListener('ccd:role', loadVersionInfo);
+
+    async function loadVersionInfo() {
+      try {
+        const res = await authedFetch('/api/version');
+        if (!res || !res.ok) return;
+        const d = await res.json();
+        _applyVersionData(d);
+      } catch {}
+    }
+
+    function _applyVersionData(d) {
+      const el = document.getElementById('ccdVersion');
+      if (el) el.textContent = d.current_version || '—';
+
+      const badge = document.getElementById('updateAvailableBadge');
+      const statusEl = document.getElementById('updateStatusMsg');
+      const applyBtn = document.getElementById('applyUpdateBtn');
+
+      if (d.update_available) {
+        _latestVersion = d.latest_version || '';
+        _releaseUrl = d.release_url || '';
+        if (badge) badge.style.display = '';
+        const notesLink = _releaseUrl
+          ? ` — <a href="${_releaseUrl}" target="_blank" style="color:var(--accent-2)">release notes ↗</a>`
+          : '';
+        if (statusEl) statusEl.innerHTML =
+          `<span style="color:var(--accent-2)">Update ${_latestVersion} available${notesLink}</span>`;
+        if (applyBtn && window.CCD_ROLE === 'admin') applyBtn.style.display = '';
+      } else if (d.checked_at) {
+        if (badge) badge.style.display = 'none';
+        if (applyBtn) applyBtn.style.display = 'none';
+        const latest = d.latest_version || d.current_version;
+        if (statusEl) statusEl.innerHTML =
+          `<span style="color:var(--success)">✓ Running the latest version (${latest}).</span>`;
+      }
+
+      const supportEl = document.getElementById('updateSupportNote');
+      if (supportEl && !d.self_update_supported) {
+        supportEl.style.display = '';
+      }
+    }
+
+    async function checkForUpdate() {
+      const btn = document.getElementById('checkUpdateBtn');
+      const statusEl = document.getElementById('updateStatusMsg');
+      btn.disabled = true;
+      btn.textContent = '↺ Checking…';
+      if (statusEl) statusEl.innerHTML = '';
+      try {
+        const res = await authedFetch('/api/update/check', {method: 'POST'});
+        const d = await res.json();
+        _applyVersionData(d);
+        if (d.error) {
+          if (statusEl) statusEl.innerHTML = `<span style="color:var(--danger)">Check failed: ${d.error}</span>`;
+        }
+      } catch (e) {
+        if (statusEl) statusEl.innerHTML = `<span style="color:var(--danger)">Error: ${e.message}</span>`;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '↺ Check for updates';
+      }
+    }
+
+    async function applyUpdate() {
+      if (!_latestVersion) return;
+      if (!confirm(`Apply update ${_latestVersion}?\n\nThe server will restart (~10 s downtime). The page reloads automatically when it's back.`)) return;
+
+      const applyBtn = document.getElementById('applyUpdateBtn');
+      const checkBtn = document.getElementById('checkUpdateBtn');
+      const statusEl = document.getElementById('updateStatusMsg');
+      applyBtn.disabled = true;
+      checkBtn.disabled = true;
+      if (statusEl) statusEl.innerHTML = '<span style="color:var(--warning)">⬇ Downloading update…</span>';
+
+      try {
+        const res = await authedFetch('/api/update/apply', {method: 'POST'});
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.detail || `HTTP ${res.status}`);
+        }
+        if (statusEl) statusEl.innerHTML = '<span style="color:var(--warning)">↻ Restarting — page will reload automatically…</span>';
+        await _waitForRestart(_latestVersion);
+        window.location.reload();
+      } catch (e) {
+        if (statusEl) statusEl.innerHTML = `<span style="color:var(--danger)">✗ ${e.message}</span>`;
+        applyBtn.disabled = false;
+        checkBtn.disabled = false;
+      }
+    }
+
+    async function _waitForRestart(targetVersion) {
+      const deadline = Date.now() + 90_000;
+      // Brief wait so the old process has time to exit before we start polling.
+      await new Promise(r => setTimeout(r, 3000));
+      while (Date.now() < deadline) {
+        try {
+          const res = await fetch('/api/health');
+          if (res.ok) {
+            const h = await res.json();
+            if (h.version === targetVersion) return;
+          }
+        } catch {}
+        await new Promise(r => setTimeout(r, 2000));
+      }
+    }
   </script>
 </head>
 <body>
@@ -154,6 +266,32 @@
   </div>
 
   <div id="result" style="font-size:0.875rem;margin-top:0.75rem;"></div>
+
+  <!-- ── About / Updates ──────────────────────────────────────────────────── -->
+  <div class="ccd-card" id="updates" style="margin-top:1.5rem;">
+    <div class="ccd-card-header">About / Updates</div>
+
+    <div style="font-size:0.85rem;color:var(--text-muted);margin-bottom:0.75rem;">
+      Version:
+      <span id="ccdVersion" style="font-family:monospace;color:var(--text);">—</span>
+      <span id="updateAvailableBadge"
+            style="display:none;margin-left:0.5rem;font-size:0.75rem;padding:0.1rem 0.35rem;
+                   border-radius:0.2rem;background:var(--accent);color:#fff;">update available</span>
+    </div>
+
+    <div id="updateStatusMsg" style="font-size:0.85rem;margin-bottom:0.75rem;min-height:1.2em;"></div>
+
+    <div style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center;">
+      <button id="checkUpdateBtn" class="btn btn-neutral" onclick="checkForUpdate()">↺ Check for updates</button>
+      <button id="applyUpdateBtn" class="btn btn-primary" onclick="applyUpdate()" style="display:none;">⬇ Apply update</button>
+    </div>
+
+    <p id="updateSupportNote"
+       style="display:none;margin-top:0.6rem;font-size:0.78rem;color:var(--text-muted);">
+      Self-update is only available in a packaged release build.
+      In dev / Docker deployments, update the image or binary manually.
+    </p>
+  </div>
 
 </div>
 

@@ -1,8 +1,20 @@
 import os
+import sys
 
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-STATIC_DIR = os.path.join(BASE_DIR, "static")
-CSV_FILE = os.path.join(BASE_DIR, "CameraSetup.csv")
+if getattr(sys, "frozen", False):
+    # Running as a PyInstaller --onefile bundle.
+    # Read-only bundled assets (static/, CameraSetup.csv) are extracted by the
+    # bootloader into a temporary _MEIPASS directory on each launch.
+    # Writable runtime data (ccd.db, logs/, snapshots/) must live next to the
+    # executable so they survive restarts.
+    _assets = sys._MEIPASS
+    BASE_DIR = os.path.dirname(sys.executable)
+else:
+    _assets = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    BASE_DIR = _assets
+
+STATIC_DIR = os.path.join(_assets, "static")
+CSV_FILE = os.path.join(_assets, "CameraSetup.csv")
 SNAPSHOT_DIR = os.path.join(BASE_DIR, "snapshots")
 LOG_DIR = os.path.join(BASE_DIR, "logs")
 LOG_FILE = os.path.join(LOG_DIR, "system.log")

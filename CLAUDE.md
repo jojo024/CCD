@@ -152,7 +152,116 @@ Tagged releases on GitHub (e.g. `v1.0.0`). To cut a new release:
 git tag v1.x.x
 git push origin v1.x.x
 ```
-GitHub Actions will automatically create a Release with generated notes.
+
+GitHub Actions (`.github/workflows/release.yml`) automatically:
+1. Builds a self-contained executable for **Linux (amd64)** and **Windows (amd64)** using PyInstaller.
+2. Computes a SHA-256 checksum for each binary.
+3. Uploads both binaries + a combined `checksums.txt` to the GitHub Release.
+4. Creates the Release as a draft first; once all assets are uploaded `checksums.txt` is pushed and the release is published.
+
+### Release assets
+
+| File | Platform |
+|------|----------|
+| `ccd-linux-amd64` | Linux x86-64 |
+| `ccd-windows-amd64.exe` | Windows x86-64 |
+| `ccd-linux-amd64.sha256` | SHA-256 for the Linux binary |
+| `ccd-windows-amd64.sha256` | SHA-256 for the Windows binary |
+| `checksums.txt` | All checksums concatenated |
+
+### What's bundled in the binary
+
+PyInstaller packages the following into a single `--onefile` executable:
+
+- All Python dependencies from `requirements.txt`
+- `static/` — HTML/CSS/JS web UI (served by FastAPI at `/static`)
+- `CameraSetup.csv` — seed data for the camera inventory (used on first launch when the DB is empty)
+- `uvicorn` and all sub-modules (collected in full to avoid dynamic-import misses)
+- `zeroconf` and all sub-modules (required for mDNS camera discovery)
+
+**Not bundled:** The Ember+ bridge (`bridge/`) requires a separate Node.js runtime. Copy the `bridge/` directory alongside the binary and run `npm install` inside it if Ember+ support is needed.
+
+### Runtime file layout
+
+When the binary runs, PyInstaller extracts bundled assets to a temporary directory. Writable runtime data is stored **next to the executable**:
+
+```
+ccd-linux-amd64          ← the binary
+ccd.db                   ← SQLite database (created on first run)
+snapshots/               ← camera JPEG snapshots
+logs/
+  system.log
+bridge/                  ← optional, for Ember+ support
+  emberplus_bridge.js
+  node_modules/
+```
+
+This split is handled in `app/config.py` via the `sys.frozen` / `sys._MEIPASS` check.
+
+### Building locally
+
+```bash
+pip install pyinstaller
+# Linux:
+pyinstaller --onefile --name ccd-linux-amd64 \
+  --add-data "static:static" --add-data "CameraSetup.csv:." \
+  --collect-all uvicorn --collect-all zeroconf \
+  --hidden-import=anyio._backends._asyncio \
+  --hidden-import=email.mime.text --hidden-import=email.mime.multipart \
+  main.py
+
+# Windows (run in cmd or PowerShell):
+pyinstaller --onefile --name ccd-windows-amd64 ^
+  --add-data "static;static" --add-data "CameraSetup.csv;." ^
+  --collect-all uvicorn --collect-all zeroconf ^
+  --hidden-import=anyio._backends._asyncio ^
+  --hidden-import=email.mime.text --hidden-import=email.mime.multipart ^
+  main.py
+```
+
+Output lands in `dist/`.
+
+---
+
+## Self-update system
+
+The packaged binary can update itself from GitHub Releases without any external tooling.
+
+### How it works
+
+1. **Version injection** — the release workflow writes the git tag to a `VERSION` file and bundles it into the binary via `--add-data "VERSION:."`. At startup, `app/version.py` reads it from `sys._MEIPASS`; the string is exposed as `app.version.VERSION`.
+
+2. **Background checker** — `app/services/updater.start_background_checker()` is started in the FastAPI lifespan. It waits 90 s after startup then checks the GitHub Releases API (`/repos/jojo024/CCD/releases/latest`) once every 24 h. The result is cached in memory.
+
+3. **API** (`app/routes/update.py`):
+   | Endpoint | Auth | Purpose |
+   |----------|------|---------|
+   | `GET /api/health` | public | Health probe; includes `version` field so the frontend can detect when the restarted server is on the new build |
+   | `GET /api/version` | any user | Cached check status: current/latest version, `update_available`, release URL/notes |
+   | `POST /api/update/check` | any user | Forces an immediate re-check against GitHub |
+   | `POST /api/update/apply` | admin only | Downloads, verifies, and applies the update |
+
+4. **Apply flow** (`app/services/updater.apply()`):
+   - Fetches `/releases/latest` to get asset URLs.
+   - Downloads the platform binary (`ccd-linux-amd64` or `ccd-windows-amd64.exe`).
+   - Verifies SHA-256 against `checksums.txt` (abort on mismatch).
+   - Writes the new binary to disk alongside the current one.
+   - Schedules `_deferred_relaunch` (1.5 s delay so the HTTP response can flush).
+   - `POST /api/update/apply` returns `200 {"status":"updating"}`.
+   - After 1.5 s the process replaces its binary and restarts:
+     - **Linux** — atomic rename (`exe → exe.bak`, `tmp → exe`), then `subprocess.Popen` + `os._exit(0)`.
+     - **Windows** — writes a self-deleting `.bat` that waits ~3 s, `move /Y`s the `.new` file over the exe, and relaunches. Current process calls `os._exit(0)`.
+
+5. **Frontend** — `static/settings.html` (About/Updates section at `#updates`) polls `GET /api/version` and shows:
+   - Current version.
+   - "Check for updates" button (any logged-in user).
+   - "Apply update" button (admin only, when an update is available in a packaged build).
+   - After clicking Apply, polls `GET /api/health` every 2 s until `version === latest_version`, then reloads.
+   - `static/nav.js` injects a small `"↑ update"` badge into every page's nav bar when `update_available` is true.
+
+### In dev / Docker
+
+`can_self_update()` is `False` in dev and Docker (no `sys.frozen`). The check and version endpoints still work, but `POST /api/update/apply` returns `400`. Update Docker images or the source normally.
 
 ---
 

@@ -40,7 +40,8 @@ jobs:
           from app.cameras.panasonic import PanasonicDriver
           from app.cameras.sony import SonyDriver
           from app.cameras.blackmagic import BlackmagicDriver
-          from app.services import status, inventory, discovery, technitium, swp08, emberplus, tsl, alerts, rawpanel, maintenance
-          from app.routes import auth, cameras, inventory, scenes, system, discovery, bmd, routing, monitoring, health
+          from app.services import status, inventory, discovery, technitium, swp08, emberplus, tsl, alerts, rawpanel, maintenance, updater
+          from app.routes import auth, cameras, inventory, scenes, system, discovery, bmd, routing, monitoring, health, update
+          from app.version import VERSION, is_release, can_self_update
           print('All imports OK')
           "

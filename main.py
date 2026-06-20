@@ -27,6 +27,7 @@ from app.services import rawpanel as rawpanel_svc
 from app.services.maintenance import nightly_event_prune, run_scheduler
 from app.routes import auth, cameras, inventory, scenes, system, discovery, bmd, routing, monitoring
 from app.routes import health as health_router
+from app.routes import update as update_router
 from app.routes.auth import require_auth, require_admin, require_page, seed_admin_user
 
 
@@ -101,6 +102,10 @@ async def lifespan(app: FastAPI):
     # Item 15: scheduled actions
     asyncio.create_task(run_scheduler())
 
+    # Self-update: background GitHub release check (runs every 24 h)
+    from app.services import updater as _updater_svc
+    asyncio.create_task(_updater_svc.start_background_checker())
+
     yield
 
 
@@ -143,6 +148,8 @@ app.include_router(monitoring.router, dependencies=[Depends(require_page("monito
 # /health and /metrics must stay public (Docker healthcheck + Prometheus scraper).
 # auth on /api/system/backup is applied directly in health.py.
 app.include_router(health_router.router)
+# /api/health is public; /api/version and /api/update/* carry per-route auth.
+app.include_router(update_router.router)
 
 
 # ── 401 handler: redirect browsers to /login, return JSON for API clients ────

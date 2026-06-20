@@ -5,18 +5,89 @@ on:
     tags:
       - "v*.*.*"
 
+permissions:
+  contents: write
+
 jobs:
-  release:
-    name: Create GitHub Release
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
+  # ── Per-platform PyInstaller build ─────────────────────────────────────────
+  build:
+    name: Build (${{ matrix.suffix }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            suffix: linux-amd64
+            ext: ""
+            sep: ":"
+          - runner: windows-latest
+            suffix: windows-amd64
+            ext: ".exe"
+            sep: ";"
 
     steps:
       - uses: actions/checkout@v4
 
-      - name: Create release
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies + PyInstaller
+        run: pip install -r requirements.txt pyinstaller
+
+      - name: Write VERSION file
+        shell: bash
+        run: echo "${{ github.ref_name }}" > VERSION
+
+      - name: Build standalone binary
+        shell: bash
+        run: |
+          pyinstaller \
+            --onefile \
+            --name ccd-${{ matrix.suffix }} \
+            --add-data "static${{ matrix.sep }}static" \
+            --add-data "CameraSetup.csv${{ matrix.sep }}." \
+            --add-data "VERSION${{ matrix.sep }}." \
+            --collect-all uvicorn \
+            --collect-all zeroconf \
+            --hidden-import=anyio._backends._asyncio \
+            --hidden-import=email.mime.text \
+            --hidden-import=email.mime.multipart \
+            main.py
+
+      - name: Checksum
+        shell: bash
+        working-directory: dist
+        run: sha256sum ccd-${{ matrix.suffix }}${{ matrix.ext }} > ccd-${{ matrix.suffix }}.sha256
+
+      - name: Upload release assets
         uses: softprops/action-gh-release@v2
         with:
+          files: |
+            dist/ccd-${{ matrix.suffix }}${{ matrix.ext }}
+            dist/ccd-${{ matrix.suffix }}.sha256
+          draft: true
           generate_release_notes: true
-          make_latest: true
+
+  # ── Aggregate all checksums into one file and publish the release ──────────
+  checksums:
+    name: Publish checksums.txt
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Collect per-asset checksums from the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "${{ github.ref_name }}" \
+            --repo "${{ github.repository }}" \
+            --pattern "*.sha256" --dir sums
+          cat sums/*.sha256 > checksums.txt
+          cat checksums.txt
+
+      - name: Upload checksums.txt and publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: checksums.txt
+          draft: false

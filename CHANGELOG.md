@@ -2,6 +2,21 @@
 
 ---
 
+## [v1.9.0] — 2026-06-20
+
+### Added
+- **Self-update system** (`app/version.py`, `app/services/updater.py`, `app/routes/update.py`): Release builds can update themselves directly from the web UI without any external tooling. The running version is injected at build time via a bundled `VERSION` file (written by CI from the git tag). A background task checks GitHub Releases every 24 h; the result is cached in memory and surfaced via `GET /api/version`. `POST /api/update/apply` (admin only) downloads the matching platform binary (`ccd-linux-amd64` / `ccd-windows-amd64.exe`), verifies its SHA-256 checksum against the release `checksums.txt`, writes the new binary to disk, and schedules an atomic swap + process relaunch 1.5 s after the HTTP response flushes. Linux uses rename-then-exec (the running inode stays open); Windows drops a self-deleting `.bat` via `DETACHED_PROCESS` since the live `.exe` is locked.
+- **Update UI in settings page** (`static/settings.html`): New "About / Updates" card at `#updates` shows the running version, a "Check for updates" button (any logged-in user), and an "Apply update" button (admin, packaged builds only). After clicking Apply the page polls `GET /api/health` every 2 s until the new version is reported, then reloads automatically.
+- **Per-page update badge** (`static/nav.js`): When an update is available, every page's nav bar shows a small `"↑ update"` badge linking to the settings update card.
+- **`GET /api/health`** (`app/routes/update.py`): Unauthenticated health probe that includes the running `version` string — used by the frontend restart-detection loop and available for external monitors.
+- **GitHub Actions release binaries** (`.github/workflows/release.yml`): Release workflow now builds standalone PyInstaller `--onefile` executables for Linux amd64 and Windows amd64, verifies each with a SHA-256 checksum, and uploads both binaries plus a combined `checksums.txt` to the GitHub Release. Previously only release notes were generated with no build artifacts.
+- **PyInstaller frozen-path support** (`app/config.py`): When running as a PyInstaller bundle, `STATIC_DIR` and `CSV_FILE` resolve from `sys._MEIPASS` (read-only bundle extraction dir) while `ccd.db`, `logs/`, and `snapshots/` resolve from the executable's directory so they persist across restarts.
+
+### Changed
+- **`POST /api/update/check`** returns `self_update_supported: false` in dev and Docker so the UI can show an explanatory note instead of a non-functional Apply button.
+
+---
+
 ## [v1.8.0] — 2026-06-16
 
 ### Added

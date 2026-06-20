@@ -50,6 +50,7 @@ const _PATH_TO_PAGE = {
       window.CCD_ROLE = data.role;
       window.CCD_PAGES = data.allowed_pages || [];
       document.dispatchEvent(new CustomEvent('ccd:role', { detail: { role: data.role, pages: data.allowed_pages || [] } }));
+      _checkUpdateBadge(el.parentElement);
     } else {
       const next = encodeURIComponent(location.pathname + location.search);
       el.innerHTML =
@@ -95,6 +96,29 @@ window.authedFetch = async function (url, opts) {
   }
   return res;
 };
+
+/**
+ * Checks /api/version and, when an update is available, injects a small
+ * "↑ update" badge into the nav-actions area linking to the settings page.
+ */
+async function _checkUpdateBadge(navActions) {
+  try {
+    const res = await fetch('/api/version');
+    if (!res.ok) return;
+    const d = await res.json();
+    if (!d.update_available) return;
+    const badge = document.createElement('a');
+    badge.href = '/camera_settings#updates';
+    badge.title = `CCD ${d.latest_version} available — click to update`;
+    badge.style.cssText =
+      'font-size:0.7rem;padding:0.15rem 0.45rem;border-radius:0.25rem;' +
+      'background:var(--accent);color:#fff;text-decoration:none;' +
+      'margin-right:0.4rem;white-space:nowrap;';
+    badge.textContent = '↑ update';
+    navActions.prepend(badge);
+  } catch {}
+}
+
 
 // Auto-start the nav-dot heartbeat on pages that don't import ws.js themselves.
 // setTimeout fires after module/deferred scripts run, so _ccdWSStarted is already
