@@ -3,7 +3,7 @@ import sys
 
 if getattr(sys, "frozen", False):
     # Running as a PyInstaller --onefile bundle.
-    # Read-only bundled assets (static/, CameraSetup.csv) are extracted by the
+    # Read-only bundled assets (static/) are extracted by the
     # bootloader into a temporary _MEIPASS directory on each launch.
     # Writable runtime data (ccd.db, logs/, snapshots/) must live next to the
     # executable so they survive restarts.
@@ -14,7 +14,9 @@ else:
     BASE_DIR = _assets
 
 STATIC_DIR = os.path.join(_assets, "static")
-CSV_FILE = os.path.join(_assets, "CameraSetup.csv")
+# Optional first-run seed. Site-specific, so it is not committed or bundled:
+# put it next to the executable (or in the project root when running from source).
+CSV_FILE = os.path.join(BASE_DIR, "CameraSetup.csv")
 SNAPSHOT_DIR = os.path.join(BASE_DIR, "snapshots")
 LOG_DIR = os.path.join(BASE_DIR, "logs")
 LOG_FILE = os.path.join(LOG_DIR, "system.log")

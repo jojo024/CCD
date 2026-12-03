@@ -1,0 +1,5 @@
+CAM NUMBER,IP,Cam Type,LOCATION,Colour,Status,Name,Username,Password
+1,192.168.1.100,150,Studio A,BLACK,,,,
+2,192.168.1.101,70,Studio A,BLACK,,,,
+3,192.168.1.110,FR7,Gallery,,,,,
+4,192.168.1.120,MICRO,Control Room,,,,,

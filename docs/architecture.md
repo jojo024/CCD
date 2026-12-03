@@ -56,7 +56,7 @@ static/
   discovery.html         Discovery config + pending camera approval UI
   routing.html           SW-P08 / Ember+ / TSL config + live crosspoint + tally status
 documentation/           Vendor protocol PDFs (Panasonic, BMD, Ember+, TSL, SW-P08)
-CameraSetup.csv          Seed data — imported into DB on first run only
+CameraSetup.example.csv  Format example; a git-ignored CameraSetup.csv seeds an empty DB on first run
 ccd.db                   SQLite database (gitignored — persisted via Docker volume)
 ```
 

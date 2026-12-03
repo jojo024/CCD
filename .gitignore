@@ -20,6 +20,9 @@ ccd.db-wal
 # Environment & secrets
 .env
 
+# Real camera inventory (site-specific). Copy CameraSetup.example.csv to start.
+CameraSetup.csv
+
 # IDE
 .vscode/
 .idea/

@@ -583,14 +583,13 @@ EVENT_RETENTION_DAYS=30
 
 ### Camera Inventory (CameraSetup.csv)
 
-Place a `CameraSetup.csv` in the project root for first-time setup. Example:
+For first-time setup, copy `CameraSetup.example.csv` to `CameraSetup.csv` and fill in your cameras. Put it in the project root (running from source) or next to the executable (release binary). It is only read when the database is empty, and it is git-ignored so a real inventory is never committed. You can also start empty and add cameras in the editor (`/edit`), by CSV upload, or via Discovery.
 
 ```csv
-NUM,IP,TYPE,LOCATION
-1,192.168.1.100,panasonic,Studio A
-2,192.168.1.101,panasonic,Studio B
-3,192.168.1.110,sony,Gallery
-4,192.168.1.120,blackmagic,Control Room
+CAM NUMBER,IP,Cam Type,LOCATION,Colour,Status,Name,Username,Password
+1,192.168.1.100,150,Studio A,BLACK,,,,
+3,192.168.1.110,FR7,Gallery,,,,,
+4,192.168.1.120,MICRO,Control Room,,,,,
 ```
 
 Columns:

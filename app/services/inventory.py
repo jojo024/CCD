@@ -12,6 +12,7 @@ Flow:
 """
 
 import csv
+import os
 import asyncio
 import time
 from io import StringIO
@@ -71,6 +72,12 @@ def import_csv_to_db() -> int:
     Returns the number of cameras imported.
     """
     imported = 0
+    if not os.path.exists(CSV_FILE):
+        logger.info(
+            f"No {CSV_FILE} found; starting with an empty inventory. "
+            "Add cameras in the editor (/edit), by CSV upload, or via Discovery."
+        )
+        return 0
     try:
         with open(CSV_FILE, newline="", encoding="utf-8-sig") as f:
             reader = csv.DictReader(f)
