@@ -7,6 +7,6 @@
     "start": "node emberplus_bridge.js"
   },
   "dependencies": {
-    "node-emberplus": "^2.6.0"
+    "node-emberplus": "^3.0.8"
   }
 }
