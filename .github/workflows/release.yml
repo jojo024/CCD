@@ -47,7 +47,6 @@ jobs:
             --onefile \
             --name ccd-${{ matrix.suffix }} \
             --add-data "static${{ matrix.sep }}static" \
-            --add-data "CameraSetup.csv${{ matrix.sep }}." \
             --add-data "VERSION${{ matrix.sep }}." \
             --collect-all uvicorn \
             --collect-all websockets \

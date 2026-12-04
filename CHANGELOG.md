@@ -2,6 +2,11 @@
 
 ---
 
+## [Unreleased]
+
+### Changed
+- **Camera inventory no longer committed or bundled** (`CameraSetup.csv`, `app/config.py`, `app/services/inventory.py`, `.github/workflows/release.yml`): the real site inventory is removed from the repository and git-ignored, and release binaries no longer bundle it. `CameraSetup.example.csv` shows the format. A `CameraSetup.csv` placed next to the executable (or in the project root from source) still seeds an empty database on first run; without one, CCD starts with an empty inventory and logs how to add cameras instead of a CSV import error. Existing installs are unaffected: their database already holds the cameras.
+
 ## [v1.9.0] — 2026-06-20
 
 ### Added

@@ -39,7 +39,7 @@ Abstract base in `app/cameras/base.py` (CameraDriver). Each camera brand impleme
 Blackmagic driver also exposes `get_extended_info(ip)` (recording state, drive remaining, lens) and `set_recording(ip, bool)` — used by `app/routes/bmd.py`.
 
 ### Camera Inventory
-SQLite (`ccd.db`, `Camera` table via SQLModel) is the **source of truth**. On first startup (empty DB) `CameraSetup.csv` is upserted as seed data. After that the DB is authoritative — edits via the Inventory UI or `POST /api/cameras` write directly to the DB. `GET /get_csv` exports the current DB to CSV on demand.
+SQLite (`ccd.db`, `Camera` table via SQLModel) is the **source of truth**. On first startup (empty DB) `CameraSetup.csv` is upserted as seed data if one is present (next to the executable, or in the project root from source). It is site-specific, so it is git-ignored and not bundled; `CameraSetup.example.csv` shows the format. After that the DB is authoritative — edits via the Inventory UI or `POST /api/cameras` write directly to the DB. `GET /get_csv` exports the current DB to CSV on demand.
 
 New cameras can also be added via the **discovery system** (`/discovery`): scans mDNS, Technitium DHCP leases, and CIDR ranges, then presents found devices for approval. Approved cameras are added to the DB and optionally written as DNS A records via Technitium.
 
@@ -175,7 +175,6 @@ PyInstaller packages the following into a single `--onefile` executable:
 
 - All Python dependencies from `requirements.txt`
 - `static/` — HTML/CSS/JS web UI (served by FastAPI at `/static`)
-- `CameraSetup.csv` — seed data for the camera inventory (used on first launch when the DB is empty)
 - `uvicorn` and all sub-modules (collected in full to avoid dynamic-import misses)
 - `zeroconf` and all sub-modules (required for mDNS camera discovery)
 
@@ -187,6 +186,7 @@ When the binary runs, PyInstaller extracts bundled assets to a temporary directo
 
 ```
 ccd-linux-amd64          ← the binary
+CameraSetup.csv          ← optional, seeds an empty DB on first run
 ccd.db                   ← SQLite database (created on first run)
 snapshots/               ← camera JPEG snapshots
 logs/
@@ -204,7 +204,7 @@ This split is handled in `app/config.py` via the `sys.frozen` / `sys._MEIPASS` c
 pip install pyinstaller
 # Linux:
 pyinstaller --onefile --name ccd-linux-amd64 \
-  --add-data "static:static" --add-data "CameraSetup.csv:." \
+  --add-data "static:static" \
   --collect-all uvicorn --collect-all zeroconf \
   --hidden-import=anyio._backends._asyncio \
   --hidden-import=email.mime.text --hidden-import=email.mime.multipart \
@@ -212,7 +212,7 @@ pyinstaller --onefile --name ccd-linux-amd64 \
 
 # Windows (run in cmd or PowerShell):
 pyinstaller --onefile --name ccd-windows-amd64 ^
-  --add-data "static;static" --add-data "CameraSetup.csv;." ^
+  --add-data "static;static" ^
   --collect-all uvicorn --collect-all zeroconf ^
   --hidden-import=anyio._backends._asyncio ^
   --hidden-import=email.mime.text --hidden-import=email.mime.multipart ^

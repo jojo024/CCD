@@ -122,7 +122,7 @@ CCD/
 ├── requirements.txt        Python dependencies
 ├── docker-compose.yml      Docker deployment config
 ├── .env.example            Environment variable template
-├── CameraSetup.csv         Camera inventory import format
+├── CameraSetup.example.csv Camera inventory import format (copy to CameraSetup.csv)
 ├── ccd.db                  SQLite database (gitignored, created at runtime)
 ├── app/
 │   ├── config.py           Paths, constants, format/frequency maps
@@ -166,8 +166,8 @@ See [INSTALL.md](INSTALL.md) for full `.env` documentation and advanced settings
 
 ### Camera Inventory
 
-1. **Initial Setup**: Import `CameraSetup.csv` on first run (placed in project root)
-   - Required columns: `NUM`, `IP`, `TYPE`, `LOCATION`
+1. **Initial Setup**: Copy `CameraSetup.example.csv` to `CameraSetup.csv` (project root, or next to the binary); it is imported on first run. It is git-ignored, so a real inventory is never committed
+   - Required columns: `CAM NUMBER`, `IP`, `Cam Type`, `LOCATION`
    - See CSV schema in [docs/architecture.md](docs/architecture.md)
 
 2. **After First Run**: Use web UI at `/` → Inventory editor, or:
